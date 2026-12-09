@@ -5,6 +5,7 @@
 ### Added
 
 - MkDocs documentation, generated API reference pages, and an executable first-scene tutorial.
+- CI checks for lint, typing, tests, strict documentation, and installed distributions.
 - A `py.typed` marker for installed-package type checking.
 
 ### Changed

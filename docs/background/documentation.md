@@ -40,4 +40,8 @@ uv build
 uv run twine check --strict dist/*.whl dist/*.tar.gz
 ```
 
-To update the Core pin, edit its commit in `pyproject.toml`, run `uv lock`, and verify the Viewer against that revision.
+The quality jobs use the Python and desktop matrix in `.github/workflows/build.yml`. The distribution job builds a wheel and source archive, validates their structure with `compas-actions/package`, and installs each artifact in its own environment with the locked runtime dependencies. It checks that the installed package includes its Qt resources and typing marker, and that an external consumer can import and type-check it.
+
+`.github/workflows/docs.yml` runs the strict MkDocs build through `compas-actions/docs`. Both workflows use the same immutable `compas-actions` v2 candidate revision and provision Linux EGL and OpenGL explicitly.
+
+Dependabot tracks dependency and action updates. To update the Core pin, edit its commit in `pyproject.toml`, run `uv lock`, and verify the Viewer against that revision.

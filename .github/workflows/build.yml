@@ -1,0 +1,106 @@
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux EGL and OpenGL
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libegl1 libgl1
+      - uses: compas-dev/compas-actions/setup-python@5c64e6e2b576a1232d28fed47d9478ca8eb63b2d # v2 candidate
+        with:
+          python-version: ${{ matrix.python }}
+          dependency-groups: dev
+          extras: ""
+          frozen: "true"
+      - run: uv lock --check
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync ruff check --select D src docs/examples
+      - run: uv run --no-sync pyright
+      - run: uv run --no-sync pytest
+
+  distributions:
+    needs: quality
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux EGL and OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libegl1 libgl1
+      - uses: compas-dev/compas-actions/setup-python@5c64e6e2b576a1232d28fed47d9478ca8eb63b2d # v2 candidate
+        with:
+          python-version: "3.12"
+          dependency-groups: dev
+          extras: ""
+          frozen: "true"
+      - name: Build distributions
+        shell: bash
+        run: |
+          uv build --out-dir "$RUNNER_TEMP/distributions"
+          cd "$RUNNER_TEMP/distributions"
+          sha256sum -- *.whl *.tar.gz > SHA256SUMS
+      - uses: compas-dev/compas-actions/package@5c64e6e2b576a1232d28fed47d9478ca8eb63b2d # v2 candidate
+        with:
+          build: "false"
+          output-directory: ${{ runner.temp }}/distributions
+          skip-install: "true"
+      - name: Verify the exact wheel and source distribution
+        shell: bash
+        run: |
+          uv run --no-sync twine check --strict "$RUNNER_TEMP"/distributions/*.{whl,tar.gz}
+          uv export --frozen --no-dev --no-emit-project --output-file "$RUNNER_TEMP/runtime.txt"
+          cp tests/installed_package.py "$RUNNER_TEMP/installed_package.py"
+          for artifact in "$RUNNER_TEMP"/distributions/*.{whl,tar.gz}; do
+            environment="$RUNNER_TEMP/install-$(basename "$artifact")"
+            uv venv --python .venv/bin/python "$environment"
+            interpreter="$environment/bin/python"
+            uv pip sync --python "$interpreter" "$RUNNER_TEMP/runtime.txt"
+            uv pip install --python "$interpreter" --no-deps "$artifact"
+            uv pip check --python "$interpreter"
+            (
+              cd "$RUNNER_TEMP"
+              "$interpreter" installed_package.py
+              "$interpreter" -m compas_viewer_prototype --help
+              uv run --project "$GITHUB_WORKSPACE" --no-sync pyright --pythonversion 3.12 --pythonpath "$interpreter" installed_package.py
+            )
+          done
+          cd "$RUNNER_TEMP/distributions"
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: viewer-prototype-distributions
+          path: ${{ runner.temp }}/distributions/
+          if-no-files-found: error
