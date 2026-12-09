@@ -1,0 +1,115 @@
+site_name: COMPAS Viewer Prototype
+site_description: User guide, examples, and API reference for the COMPAS Viewer prototype.
+repo_name: tomvanmele/compas_viewer_prototype
+repo_url: https://github.com/tomvanmele/compas_viewer_prototype
+
+validation:
+  links:
+    anchors: warn
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue
+      accent: light blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - navigation.expand
+    - navigation.footer
+    - navigation.sections
+    - navigation.tabs
+    - navigation.top
+    - search.highlight
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - footnotes
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - toc:
+      permalink: "¤"
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_options:
+              ignore_init_summary: true
+              trim_doctest_flags: true
+            docstring_style: numpy
+            docstring_section_style: table
+            filters: public
+            group_by_category: true
+            inherited_members: false
+            line_length: 88
+            merge_init_into_class: true
+            modernize_annotations: true
+            separate_signature: true
+            show_category_heading: true
+            show_docstring_modules: false
+            show_if_no_docstring: false
+            show_root_heading: true
+            show_signature_annotations: true
+            show_source: false
+            show_submodules: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+
+nav:
+  - Getting Started:
+      - Overview: index.md
+      - Installation: getting-started/installation.md
+      - First Steps: getting-started/first-steps.md
+      - Working with Scenes: getting-started/working-with-scenes.md
+      - Display Settings: getting-started/display-settings.md
+  - Examples:
+      - Overview: examples/index.md
+      - First Scene: examples/first-scene.md
+      - Analytic Solids: examples/analytic-solids.md
+      - Custom Layout: examples/custom-layout.md
+  - Reference:
+      - Overview: reference/index.md
+      - compas_viewer_prototype: reference/compas_viewer_prototype.md
+      - compas_viewer_prototype.assets: reference/compas_viewer_prototype.assets.md
+      - compas_viewer_prototype.editor: reference/compas_viewer_prototype.editor.md
+      - compas_viewer_prototype.extensions: reference/compas_viewer_prototype.extensions.md
+      - compas_viewer_prototype.interaction: reference/compas_viewer_prototype.interaction.md
+      - compas_viewer_prototype.persistence: reference/compas_viewer_prototype.persistence.md
+      - compas_viewer_prototype.rendering: reference/compas_viewer_prototype.rendering.md
+      - compas_viewer_prototype.standard: reference/compas_viewer_prototype.standard.md
+  - Background:
+      - Architecture: background/architecture.md
+      - Architecture Diagrams: background/viewer-diagrams.md
+      - Development and Documentation: background/documentation.md

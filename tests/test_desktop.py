@@ -129,9 +129,10 @@ from compas_viewer_prototype.rendering import SceneDrawing
 from compas_viewer_prototype.standard import register_sidebar_actions
 from compas_viewer_prototype.theme import DARK_THEME
 from compas_viewer_prototype.theme import LIGHT_THEME
-from examples.masonry_viewer import MasonryExtension
-from examples.masonry_viewer import MasonryUI
-from examples.masonry_viewer import wall
+from docs.examples.first_scene import build_viewer
+from docs.examples.masonry_viewer import MasonryExtension
+from docs.examples.masonry_viewer import MasonryUI
+from docs.examples.masonry_viewer import wall
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -145,6 +146,28 @@ def application():
             QSurfaceFormat.setDefaultFormat(surface_format())
         app = QApplication.instance() or QApplication([])
         yield app
+
+
+def test_first_scene_tutorial_shares_data_across_placements(tmp_path):
+    viewer = build_viewer()
+    try:
+        first, second = viewer.scene.objects
+        assert isinstance(first, BoxObject) and first.show_vertices
+        assert first.item is second.item and first.transformation != second.transformation
+        assert tuple(viewer.editor.document.item_store) == (first.item_guid,)
+        sidebar = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
+        assert [sidebar.tabText(index) for index in range(sidebar.count())] == ["Scene", "Data"]
+
+        viewer.select_object(second.guid)
+        assert viewer.selected_object_guids == (second.guid,)
+        archive = tmp_path / "first-scene.compasscene"
+        viewer.save_document(archive)
+        viewer.open_document(archive)
+        restored_first, restored_second = viewer.scene.objects
+        assert (restored_first.guid, restored_second.guid) == (first.guid, second.guid)
+        assert restored_first.item is restored_second.item
+    finally:
+        viewer.window.close()
 
 
 def test_default_scene_panel_tracks_editor_and_edit_menu():
@@ -1210,7 +1233,7 @@ def test_native_brep_shading_trim_picking_and_reopen(application, tmp_path):
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
     pytest.importorskip("compas_occ")
     pytest.importorskip("OCC.Core.BRep")
-    from examples.breps import brep_scene
+    from docs.examples.breps import brep_scene
 
     scene = brep_scene()
     solid, trimmed = scene.objects

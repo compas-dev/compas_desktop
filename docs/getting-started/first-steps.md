@@ -1,0 +1,65 @@
+# First Steps
+
+From the Viewer checkout, start the standard profile or pass a scene file to open it at launch.
+
+```sh
+uv run python -m compas_viewer_prototype
+uv run python -m compas_viewer_prototype path/to/model.compasscene
+```
+
+Use `uv run python -m compas_viewer_prototype --bare` for a viewport without the standard menus and sidebar.
+
+## Run from Python
+
+The [first scene example](../examples/first-scene.md) creates two placements of one analytic box. It wraps the Core scene in a [SceneDocument][compas_viewer_prototype.SceneDocument] and opens it with a [Viewer][compas_viewer_prototype.Viewer].
+
+```sh
+uv run python docs/examples/first_scene.py
+```
+
+Try [the example scripts](../examples/index.md) for a mixed scene and an application-owned layout.
+
+## Navigation and selection
+
+| Input | Result |
+| --- | --- |
+| Right-drag | Orbit in Perspective |
+| Shift-right-drag or middle-drag | Pan |
+| Scroll | Zoom |
+| 1, 2, 3, 4 | Perspective, Top, Front, Right |
+| H | Fit Scene |
+| F | Focus Selected |
+| Click geometry or a Scene row | Select and highlight the object |
+| Shift-click geometry | Add or remove that object |
+| Left-button drag from left to right | Select objects fully inside the rectangle |
+| Left-button drag from right to left | Select objects inside or crossing the rectangle |
+| Shift with either drag direction | Add the matches to the current selection |
+
+Keyboard navigation works while the viewport has focus. The X, Y, and Z indicator in the bottom-left corner follows the camera orientation. The standard profile adds a View menu, a navigation toolbar, and an editable Scene tree. Double-click an object name to rename it. Undo and Redo are in the Edit menu. The masonry example supplies its own layout with a wall inventory and a Wall Elevation action and reuses the standard Fit Scene action. It uses sample blocks to demonstrate the UI extension API.
+
+The viewport shows a dashed rectangle during a selection drag. Press Esc to cancel it. Window selection tests the drawn faces, strokes, and markers, including geometry behind other drawn objects. Hidden objects and objects outside the current isolation are excluded.
+
+The viewport highlights selected geometry in bright yellow in both themes. Use **View → Viewport Colors** to change the selection highlight.
+
+## Menus
+
+| Menu | Actions |
+| --- | --- |
+| File | New Document, Open Document, Save Document, and Save Document As. New and Open prompt when the current document has unsaved changes. |
+| Edit | Undo, Redo, Document History, Delete Selected, Hide Selected, and Show All. |
+| View | Camera, rendering modes, framing, grid and axes, appearance, and sidebar controls. |
+| Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
+| Scene | Export, Export Selected, Add Group, and Add Item. |
+| Analysis | Measure Distance, Measure Area, and Measure Volume. |
+
+## Views and display modes
+
+Focus Selected frames the visible selected geometry. Isolate Selected displays and frames just that geometry, including visible descendants of selected groups. End Isolation restores and fits the full visible scene. Isolation is a temporary view setting. Hide Selected and Show All edit the document and can be undone. Show All also ends active isolation and fits the whole scene. The stock Scene panel occupies the right sidebar. The left toggle is enabled in layouts that place a panel on the left.
+
+The flat **View** menu uses dividers between sections. **Lit** applies directional lighting to face colors and is the default. **Flat Color** uses the authored colors without lighting. **Wireframe** draws the original edges of visible mesh faces and keeps visible lines and markers pickable. **Ghosted** displays scene faces, strokes, and markers at 50% opacity. Change the mode from Python with `viewer.set_render_mode(RenderMode.GHOSTED)` or set `ViewportConfig(initial_render_mode=RenderMode.GHOSTED)` at startup.
+
+## Window and viewport configuration
+
+Pass a `ViewerConfig` to set the initial window size and appearance (`system`, `light`, or `dark`). `ViewportConfig` sets the initial view, optional background override, grid visibility and spacing, and multisampling count (four samples by default). Camera Settings shows the current view and lets you edit its target coordinates and zoom distance. In Perspective you can also edit yaw, pitch, and field of view. Grid Settings changes visibility, spacing, and interval count. The XY grid defaults to one-unit spacing and extends from −10 to +10 on each axis. Theme sets System, Light, or Dark appearance. Viewport Colors overrides the background, grid, axes, and selection highlight, with a reset per color. These are settings for the current window.
+
+See the [scene guide](working-with-scenes.md) for editing, saving, and measuring.

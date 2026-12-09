@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 type Sidebar = Literal["left", "right"]
+"""The side of the viewport where a sidebar can be placed."""
 
 
 @dataclass(frozen=True)

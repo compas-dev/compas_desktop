@@ -19,10 +19,7 @@ from numpy.typing import NDArray
 class View(StrEnum):
     """The camera orientations available in the prototype.
 
-    Parameters
-    ----------
-    value
-        The displayed preset name, such as Top or Perspective.
+    Each preset's value is its display name, such as Top or Perspective.
 
     Examples
     --------

@@ -115,11 +115,6 @@ class SceneDocument:
 class DocumentChange(Enum):
     """Describe which parts of a document a change affects.
 
-    Parameters
-    ----------
-    value
-        The value of the document change category.
-
     Examples
     --------
     >>> def needs_new_triangles(change: DocumentChange) -> bool:

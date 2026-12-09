@@ -13,10 +13,7 @@ from .theme import Appearance
 class RenderMode(StrEnum):
     """Choose how the viewport displays the visible scene.
 
-    Parameters
-    ----------
-    value
-        The display label for the mode.
+    Each mode's value is its display label.
 
     Examples
     --------

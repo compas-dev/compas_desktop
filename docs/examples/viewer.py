@@ -100,6 +100,5 @@ references.add(
 )
 references.add(Vector(0.9, 0.3, 0.45), name="Reference vector", anchor=Point(3.4, -1.55, 0), color="E7A94C", stroke_width=3, show_anchor=True, anchor_size=7)
 
-doc = SceneDocument(scene)
-
-Viewer(doc).show()
+if __name__ == "__main__":
+    Viewer(SceneDocument(scene)).show()

@@ -36,7 +36,7 @@ def test_capped_brep_has_smooth_sides_and_sharp_rims():
 def test_brep_archive_preserves_trimmed_topology_and_legacy_binding(tmp_path):
     pytest.importorskip("compas_occ")
     pytest.importorskip("OCC.Core.BRep")
-    from examples.breps import brep_scene
+    from docs.examples.breps import brep_scene
 
     scene = brep_scene()
     _, trimmed = scene.objects

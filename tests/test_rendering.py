@@ -63,7 +63,7 @@ from compas_viewer_prototype.rendering import ScenePresenter
 from compas_viewer_prototype.rendering import SceneRenderer
 from compas_viewer_prototype.rendering.viewport_helpers import grid_vertices
 from compas_viewer_prototype.theme import LIGHT_THEME
-from examples.masonry_viewer import wall
+from docs.examples.masonry_viewer import wall
 
 
 def test_mesh_conversion_keeps_occurrence_placement_and_visibility():

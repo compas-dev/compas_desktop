@@ -3,7 +3,7 @@
 ## Scope
 
 - Follow the shared Python, typing, naming, class organization, and documentation conventions in the sibling Core checkout's [COMPAS Agent Guide](../compas/AGENTS.md). Apply the Viewer-specific guidance below to this repository. Use Core's workflow for changes made in Core.
-- Use [ARCHITECTURE.md](ARCHITECTURE.md) as the Viewer design reference. Core Scene owns items, bindings, hierarchy, and authored visualization settings. The Viewer reads those settings, generates the relevant controls, and presents the scene. Camera, picking, selection, and window layout belong to the Viewer.
+- Use the [architecture guide](docs/background/architecture.md) as the Viewer design reference. Core Scene owns items, bindings, hierarchy, and authored visualization settings. The Viewer reads those settings, generates the relevant controls, and presents the scene. Camera, picking, selection, and window layout belong to the Viewer.
 - Keep the primary usage path callable from Python scripts in VS Code. Put command-line argument parsing in a separate entry point that calls the same API.
 
 ## Python and documentation
@@ -15,6 +15,7 @@
 
 ## Checks and skills
 
-- Run focused tests first. For Python changes, run `ruff check .`, `ruff format --check .`, `ruff check --select D src examples`, `pyright src examples`, and `python -m pytest --doctest-modules src tests` in the compatible COMPAS development environment. Run `git diff --check` for every patch. Fix findings instead of bypassing import sorting or relaxing the Ruff configuration.
+- Run focused tests first. Use the locked development environment from `uv sync --locked --group docs`. For Python changes, run `uv run ruff check .`, `uv run ruff format --check .`, `uv run ruff check --select D src docs/examples`, `uv run pyright`, and `uv run pytest`. Run `git diff --check` for every patch. Fix findings instead of bypassing import sorting or relaxing the Ruff configuration.
 - Read Core's [docstring skill](../compas/.agents/skills/update-docstrings/SKILL.md) for docstring work and [typing skill](../compas/.agents/skills/update-type-hints/SKILL.md) for annotation work when the sibling checkout is available. The rules above also apply in a standalone Viewer checkout.
+- Build the [documentation](docs/background/documentation.md) with `uv run --group docs mkdocs build --strict`. Keep runnable examples under `docs/examples/` and update `mkdocs.yml` navigation when adding or moving pages.
 - Use the [Viewer verification skill](.agents/skills/verify-compas-viewer/SKILL.md) when a change affects the Core/Viewer boundary or visible desktop behavior. Report which Core revision and test modes were used, along with any checks that remain unverified.

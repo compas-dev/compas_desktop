@@ -1,0 +1,53 @@
+# Working with Scenes
+
+## Open and save
+
+The File menu opens and saves `.compasscene` files. Each file contains the Core scene and the document's item store, available in Python as `viewer.editor.document.item_store`. A missing referenced item produces an error when saving or opening the document. Custom apps can supply their own `DocumentStore` to the Viewer constructor.
+
+Opening an older COMPAS scene archive or JSON export migrates its saved display settings through Core. Saving writes the current scene schema.
+
+## Edit object settings
+
+Select one or more objects in the Scene tree to edit their shared Core attributes in **Object Settings** below it. The settings are grouped into **Info**, **Visibility**, **Color**, and **Display**. Drag the divider beside the viewport to resize the sidebar. Drag the horizontal divider inside the sidebar to resize the settings area. The settings start at one-third of the sidebar height and scroll when needed. Use Shift-click in the viewport to add or remove objects from the selection. Selecting a group highlights its drawable children. When selected objects have different values, the panel shows a mixed value. A change applies to the selection in one Undo/Redo step.
+
+The available controls depend on the selected object's [geometry type](display-settings.md).
+
+## Import, move, and export objects
+
+**Export** writes the whole scene. **Export Selected** writes the selected objects and includes the contents of selected groups. JSON is the default and preserves the Core scene hierarchy, authored settings, and bound data. USD (`.usda` or `.usd`) and glTF (`.gltf`) write visible scene geometry in world coordinates, with colors and opacity. The resulting files are self-contained. USD approximates viewport point and line sizes in world units. glTF uses the receiving application's point and line widths.
+
+**Add Group** creates a group. **Add Item** imports a supported geometry item or a list of items from a file written by COMPAS `json_dump`. These actions add to a single selected group or to the scene's top level. Drag selected rows onto a group to move them inside it. Drop between top-level rows or in the empty tree area to move them out. Objects keep their local transformations and inherit their new ancestors' transformations. Reordering and regrouping can be undone from **Edit**.
+
+From a script, call `viewer.export_scene(Path("detail.gltf"), selected=True)` or `viewer.add_items([Point(1, 2, 3)])`. Use `load_scene_json` from `compas_viewer_prototype.persistence` to read a lossless Scene JSON export with its items already bound.
+
+## Inspect document data
+
+The right sidebar's **Data** tab lists all document items, including unplaced items. Select one or more rows to see their GUIDs, scene occurrence counts, and available topology counts in the lower pane. Drag the divider to resize it. The Viewer selects all scene objects that use the selected items and highlights the visible ones. Selecting only unplaced items clears the scene selection. Click an empty part of the viewport to clear both selections and the item details.
+
+Click **Add to Scene** to create one scene object at scene level for each selected item. Each object shares its original data and has its own placement and display settings. The Viewer selects the new objects and records the whole insertion as one undoable edit.
+
+## Rewind or fast-forward document edits
+
+Open **Edit → Document History**, select a state, and click **Go to State**. **Start of history** is the state before the first recorded edit. The timeline marks the current state and, when available, the state saved to disk. Undo and Redo move one step on the same timeline. Making a new edit after rewinding replaces the edits ahead of that position.
+
+From Python, read `viewer.editor.history` and `viewer.editor.history_position`. Call `viewer.editor.seek(0)` to move to the start or `viewer.editor.seek(len(viewer.editor.history))` to move to the end. Extensions can name an edit with `editor.execute(command, label="Move supports")`.
+
+History belongs to the current editing session. Opening or creating a document starts a new timeline. Calling `viewer.refresh_scene()` after editing Core directly also resets the timeline. A `.compasscene` archive saves the scene and all document items at the current position, including items with no occurrence in the scene.
+
+## Edit from Python
+
+Use the running Viewer's editor for changes that should appear in Undo history. In a script that already has a Viewer and a scene occurrence, update the object from the GUI thread.
+
+```pycon
+>>> from compas_viewer_prototype.editor import SetObjectAttribute
+>>> viewer.editor.execute(SetObjectAttribute("show", {occurrence.guid: False}))  # doctest: +SKIP
+True
+```
+
+The editor notifies the Viewer as soon as the command succeeds. After a direct Core edit, call `viewer.refresh_scene()` to rebuild the display. A separate process can edit a saved archive, and the Viewer picks up that version when you reopen the file.
+
+## Measure geometry
+
+Choose **Analysis → Measure Distance** and hover near a target to see its snap marker. Click to set the first point, then follow the temporary line as you move the cursor to the second. Targets include visible XY grid intersections, displayed point markers, and original vertices of lines, polylines, polygons, boxes, meshes, polygonal surfaces, VolMeshes, and BReps. The line and distance stay anchored to the two points. Press Escape or turn off **Measure Distance** to clear them.
+
+Select one object for **Measure Area** or **Measure Volume**. Results use the object's full scene placement and are reported in scene units, squared or cubed as appropriate. VolMesh area follows the exterior boundary. Volume requires an enclosed solid. Area sampled from curved geometry is labeled as estimated. Measurements are temporary and leave the document unchanged.

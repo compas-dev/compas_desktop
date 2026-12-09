@@ -1,5 +1,6 @@
 include ARCHITECTURE.md
 include CHANGELOG.md
 include VIEWER_DIAGRAMS.md
+include mkdocs.yml
 include uv.lock
-include examples/masonry_viewer.py
+recursive-include docs *.md *.py

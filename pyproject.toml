@@ -37,7 +37,7 @@ pythonpath = ["."]
 addopts = ["-ra", "--strict-markers", "--doctest-modules"]
 
 [tool.pyright]
-include = ["src"]
+include = ["src", "docs/examples"]
 pythonVersion = "3.12"
 
 [tool.ruff]

@@ -29,11 +29,6 @@ _LINE_PICK_RADIUS = 4.0  # Logical pixels from the projected centerline.
 class Primitive(IntEnum):
     """The number of rows that form a component primitive.
 
-    Parameters
-    ----------
-    value
-        The number of rows per primitive.
-
     Examples
     --------
     >>> int(Primitive.LINES)

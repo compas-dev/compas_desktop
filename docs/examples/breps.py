@@ -2,10 +2,6 @@
 
 from math import sqrt
 
-from compas_occ.brep import OCCBrepEdge
-from compas_occ.brep import OCCBrepFace
-from compas_occ.brep import OCCBrepLoop
-
 from compas.geometry import Brep
 from compas.geometry import Circle
 from compas.geometry import Cylinder
@@ -35,13 +31,15 @@ def brep_scene() -> Scene:
     2
 
     """
+    from compas_occ import brep  # pyright: ignore[reportMissingImports]
+
     diagonal = sqrt(0.5)
     frame = Frame([0, 0, 0], [diagonal, 0, diagonal], [0, 1, 0])
     solid = Brep.from_cylinder(Cylinder(1.25, 3.6, frame=frame))
     solid.units = "mm"
-    outer = OCCBrepLoop.from_edges([OCCBrepEdge.from_circle(Circle(1.75))])
-    inner = OCCBrepLoop.from_edges([OCCBrepEdge.from_circle(Circle(0.65))])
-    face = OCCBrepFace.from_plane(Plane.worldXY(), boundary=outer, holes=[inner])
+    outer = brep.OCCBrepLoop.from_edges([brep.OCCBrepEdge.from_circle(Circle(1.75))])
+    inner = brep.OCCBrepLoop.from_edges([brep.OCCBrepEdge.from_circle(Circle(0.65))])
+    face = brep.OCCBrepFace.from_plane(Plane.worldXY(), boundary=outer, holes=[inner])
     trimmed = Brep(face.native_face, units="mm")
 
     scene = Scene("Boundary representations")
