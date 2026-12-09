@@ -350,9 +350,12 @@ class DataTable(QTableWidget):
         palette = self.palette()
         icons: dict[str, QIcon] = {}
         for row, (_, _, _, resource) in enumerate(self._rows):
+            item = self.item(row, _NAME)
+            if item is None:
+                continue
             if resource not in icons:
                 icons[resource] = svg_icon(icon_resource(resource), palette.text().color().name(), size=_ICON_SIZE, selected_foreground=palette.highlightedText().color().name())
-            self.item(row, _NAME).setIcon(icons[resource])
+            item.setIcon(icons[resource])
 
 
 def _item_details(item: "Data", occurrences: int) -> str:

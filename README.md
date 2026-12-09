@@ -6,15 +6,15 @@ See the [Viewer architecture diagrams](VIEWER_DIAGRAMS.md) for how one Viewer st
 
 ## Run it
 
-Use Python 3.12 or newer in an environment with a working desktop OpenGL driver. Install Core from the matching `initiative/scene-viewer-prototype` checkout. Substitute its path for `../compas` if you keep it in a separate directory.
+Use Python 3.12 or newer and `uv`. From the Viewer checkout, sync the locked environment and start the Viewer. The lock includes the required Core revision.
 
 ```sh
-python -m pip install -e ../compas -e '.[dev]'
-python -m compas_viewer_prototype
-python -m compas_viewer_prototype --bare
-python -m compas_viewer_prototype path/to/model.compasscene
-python examples/masonry_viewer.py
-python -m pytest
+uv sync --locked
+uv run python -m compas_viewer_prototype
+uv run python -m compas_viewer_prototype --bare
+uv run python -m compas_viewer_prototype path/to/model.compasscene
+uv run python examples/masonry_viewer.py
+uv run pytest
 ```
 
 | Input | Result |

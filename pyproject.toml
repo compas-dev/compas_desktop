@@ -8,10 +8,37 @@ version = "0.1.0"
 description = "A small extensible desktop viewer for COMPAS scenes"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["compas>=3,<4", "numpy", "PyOpenGL", "PySide6", "scipy"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+    "compas @ git+https://github.com/compas-dev/compas.git@98c94908f1366878be84c1c091cdb750972d54e3",
+    "numpy",
+    "PyOpenGL",
+    "PySide6",
+    "scipy",
+]
 
-[project.optional-dependencies]
-dev = ["pytest", "ruff"]
+[project.urls]
+Repository = "https://github.com/tomvanmele/compas_viewer_prototype"
+Issues = "https://github.com/tomvanmele/compas_viewer_prototype/issues"
+
+[dependency-groups]
+dev = ["pyright>=1.1.414", "pytest>=8", "ruff>=0.14", "twine>=6"]
+docs = ["mkdocs>=1.6", "mkdocs-material>=9.5", "mkdocstrings>=1", "mkdocstrings-python>=2"]
+
+[tool.pytest.ini_options]
+testpaths = ["src", "tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--doctest-modules"]
+
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.12"
 
 [tool.ruff]
 target-version = "py312"
@@ -35,7 +62,11 @@ max-doc-length = 179
 docstring-code-format = true
 docstring-code-line-length = "dynamic"
 
+[tool.setuptools.packages.find]
+where = ["src"]
+
 [tool.setuptools.package-data]
+"compas_viewer_prototype" = ["py.typed"]
 "compas_viewer_prototype.assets" = [
     "shaders/*.vert",
     "shaders/*.frag",

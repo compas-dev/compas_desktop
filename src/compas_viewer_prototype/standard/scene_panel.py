@@ -38,6 +38,7 @@ from .object_settings import ObjectSettings
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QModelIndex
+    from PySide6.QtCore import QPersistentModelIndex
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QDropEvent
     from PySide6.QtGui import QShowEvent
@@ -202,7 +203,7 @@ class _SceneTree(QTreeWidget):
             self._icons.clear()
             self.refresh()
 
-    def drawBranches(self, painter: QPainter, rect: "QRect", index: "QModelIndex") -> None:
+    def drawBranches(self, painter: QPainter, rect: "QRect", index: "QModelIndex | QPersistentModelIndex") -> None:
         """Draw a theme-colored disclosure chevron in Qt's branch area.
 
         Parameters
