@@ -79,6 +79,9 @@ from compas.geometry import PolygonalSurface
 from compas.geometry import Polyhedron
 from compas.geometry import Polyline
 from compas.geometry import Quaternion
+from compas.geometry import Rotation
+from compas.geometry import Scale
+from compas.geometry import Transformation
 from compas.geometry import Translation
 from compas.geometry import Vector
 from compas.scene import ArcObject
@@ -446,6 +449,93 @@ def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypa
         viewer.run_action("viewer.redo")
         assert first.color.hex == second.color.hex == "#00ff00"
         assert viewer.selected_object_guids == (first.guid, second.guid)
+    finally:
+        viewer.window.close()
+
+
+def test_object_settings_edit_local_transformations_independently(tmp_path):
+    scene = Scene()
+    parent = scene.add_group("Assembly", transformation=Translation.from_vector([10, 0, 0]))
+    point = Point(0, 0, 0)
+    original = Scale.from_factors([2, 3, 4])
+    moved = Translation.from_vector([0, 1, 0])
+    first = scene.add(point, parent=parent, transformation=original)
+    second = scene.add(point, transformation=moved)
+    viewer = Viewer(SceneDocument(scene))
+    try:
+        settings = next(group for group in viewer.window.findChildren(QGroupBox) if group.title() == "Transformation")
+        assert settings.isHidden()
+        viewer.select_objects((first.guid, second.guid))
+        assert not settings.isHidden()
+        translation = settings.findChild(QLineEdit, "object.translation")
+        rotation = settings.findChild(QLineEdit, "object.rotation")
+        scale = settings.findChild(QLineEdit, "object.scale")
+        assert translation.placeholderText() == scale.placeholderText() == "Mixed"
+
+        translation.selectAll()
+        QTest.keyClicks(translation, "[3, 4, 5]")
+        QTest.keyClick(translation, Qt.Key.Key_Return)
+        shift = Translation.from_vector([3, 4, 5])
+        assert first.transformation == shift * original and second.transformation == shift
+        assert tuple(first.worldtransformation.translation_vector) == (13.0, 4.0, 5.0)
+        assert tuple(second.worldtransformation.translation_vector) == (3.0, 4.0, 5.0)
+        assert first.item is second.item is point and tuple(point) == (0.0, 0.0, 0.0)
+        drawing = viewer._presenter.drawing
+        np.testing.assert_allclose(drawing.positions(frozenset({first.guid})), [[13.0, 4.0, 5.0]])
+        assert len(viewer.editor.history) == 1
+        assert viewer.editor.undo()
+        assert first.transformation == original and second.transformation == moved
+        assert translation.placeholderText() == "Mixed"
+        assert viewer.editor.redo()
+
+        rotation.selectAll()
+        QTest.keyClicks(rotation, "[0, 0, 90]")
+        QTest.keyClick(rotation, Qt.Key.Key_Return)
+        turn = Rotation.from_euler_angles([0, 0, pi / 2])
+        assert first.transformation == shift * turn * original and second.transformation == shift * turn
+
+        scale.selectAll()
+        QTest.keyClicks(scale, "[2, 2, 2]")
+        QTest.keyClick(scale, Qt.Key.Key_Return)
+        expected = shift * turn * Scale.from_factors([2, 2, 2])
+        assert first.transformation == second.transformation == expected
+
+        settings.findChild(QPushButton, "object.transformation.reset").click()
+        assert first.transformation is second.transformation is None
+        assert viewer.editor.undo()
+        assert first.transformation == second.transformation == expected
+        path = tmp_path / "transformed.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        restored, other = (viewer.scene.object(obj.guid) for obj in (first, second))
+        assert restored.item is other.item
+        assert restored.transformation == other.transformation == expected
+        assert tuple(restored.worldtransformation.translation_vector) == (13.0, 4.0, 5.0)
+        assert settings.isHidden()
+    finally:
+        viewer.window.close()
+
+
+def test_transformation_matrix_handles_non_affine_placements(monkeypatch):
+    scene = Scene()
+    projection = Transformation([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0.1, 0, 0, 1]])
+    group = scene.add_group("Assembly", transformation=projection)
+    viewer = Viewer(SceneDocument(scene))
+    try:
+        viewer.select_object(group.guid)
+        settings = next(group for group in viewer.window.findChildren(QGroupBox) if group.title() == "Transformation")
+        assert not settings.findChild(QLineEdit, "object.rotation").isEnabled()
+        edit_matrix = settings.findChild(QPushButton, "object.transformation.matrix")
+        monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args: ("[[1, 0]]", True))
+        edit_matrix.click()
+        assert not viewer.editor.history and group.transformation == projection
+        assert "four rows" in viewer.window.findChild(QLabel, "objectSettingsError").text()
+
+        monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args: ("[[1, 0, 0, 2], [0, 1, 0, 3], [0, 0, 1, 4], [0, 0, 0, 1]]", True))
+        edit_matrix.click()
+        assert group.transformation == Translation.from_vector([2, 3, 4])
+        assert settings.findChild(QLineEdit, "object.rotation").isEnabled()
+        assert viewer.editor.undo() and group.transformation == projection
     finally:
         viewer.window.close()
 

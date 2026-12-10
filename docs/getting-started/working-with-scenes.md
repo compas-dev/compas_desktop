@@ -8,7 +8,9 @@ Opening an older COMPAS scene archive or JSON export migrates its saved display 
 
 ## Edit object settings
 
-Select one or more objects in the Scene tree to edit their shared Core attributes in **Object Settings** below it. The settings are grouped into **Info**, **Visibility**, **Color**, and **Display**. Drag the divider beside the viewport to resize the sidebar. Drag the horizontal divider inside the sidebar to resize the settings area. The settings start at one-third of the sidebar height and scroll when needed. Use Shift-click in the viewport to add or remove objects from the selection. Selecting a group highlights its drawable children. When selected objects have different values, the panel shows a mixed value. A change applies to the selection in one Undo/Redo step.
+Select one or more objects in the Scene tree to edit their shared Core attributes in **Object Settings** below it. The settings are grouped into **Info**, **Transformation**, **Visibility**, **Color**, and **Display**. Drag the divider beside the viewport to resize the sidebar. Drag the horizontal divider inside the sidebar to resize the settings area. The settings start at one-third of the sidebar height and scroll when needed. Use Shift-click in the viewport to add or remove objects from the selection. Selecting a group highlights its drawable children. When selected objects have different values, the panel shows a mixed value. A change applies to the selection in one Undo/Redo step.
+
+**Transformation** edits the placement relative to each object's parent. Enter three values as `[x, y, z]` for translation, rotation in degrees about fixed X, Y, Z axes, or scale. Editing one row applies it to the selection and preserves each object's other components. **Edit Matrix** accepts a complete local 4 × 4 matrix, including transformations without editable rotation and scale components. **Reset** clears each selected object's local transformation.
 
 The available controls depend on the selected object's [geometry type](display-settings.md).
 

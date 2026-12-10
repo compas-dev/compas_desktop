@@ -14,6 +14,7 @@ from ..editor import SetObjectAttribute
 from .object_setting_field import FieldKind
 from .object_setting_field import ObjectSettingField
 from .object_setting_field import field_kind
+from .transformation_settings import TransformationSettings
 
 if TYPE_CHECKING:
     from ..viewer import Viewer
@@ -66,6 +67,8 @@ class ObjectSettings(QGroupBox):
             form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             self._groups[title] = group, form
             layout.addWidget(group)
+        self._transformations = TransformationSettings(self._apply, self._show_error)
+        layout.insertWidget(2, self._transformations)
         self._groups["Info"][1].addRow("Type", self._info)
         layout.addWidget(self._error)
         layout.addStretch()
@@ -91,7 +94,7 @@ class ObjectSettings(QGroupBox):
         schema: dict[str, FieldKind] = {}
         values: dict[str, list[object]] = {}
         for name in editable[0] if editable else ():
-            if all(name in attributes for attributes in editable):
+            if name != "transformation" and all(name in attributes for attributes in editable):
                 values[name] = [getattr(obj, name) for obj in objects]
                 kinds: set[FieldKind] = {field_kind(value, fields.get(name, object)) for value, fields in zip(values[name], state_types)}
                 schema[name] = kinds.pop() if len(kinds) == 1 else "readonly"
@@ -99,6 +102,7 @@ class ObjectSettings(QGroupBox):
             self._rebuild_fields(schema)
         for name, field in self._fields.items():
             field.set_values(values[name])
+        self._transformations.set_values([obj.transformation for obj in objects])
         self._empty.setVisible(not objects)
         self._info.setText(", ".join(dict.fromkeys(type(obj).__name__ for obj in objects)))
         for group, form in self._groups.values():
@@ -149,7 +153,8 @@ class ObjectSettings(QGroupBox):
 
         """
         changes = {obj.guid: value for obj, value in zip(self._selected, values, strict=True)}
-        self._viewer.editor.execute(SetObjectAttribute(name, changes), label=f"Object Settings · {self._fields[name].label}")
+        label = "Transformation" if name == "transformation" else self._fields[name].label
+        self._viewer.editor.execute(SetObjectAttribute(name, changes), label=f"Object Settings · {label}")
         self._show_error("")
         self.refresh()
 

@@ -3,13 +3,18 @@
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from typing import Protocol
 from uuid import UUID
 
 from compas.colors import ColorDict
+from compas.geometry import Transformation
 
 from .scene_document import DocumentChange
 from .scene_document import SceneDocument
+
+if TYPE_CHECKING:
+    from compas.scene import SceneObject
 
 
 class EditCommand(Protocol):
@@ -175,12 +180,12 @@ class RenameObject:
 
 @dataclass(frozen=True, slots=True)
 class SetObjectAttribute:
-    """Set a Core editable attribute on selected scene objects as one edit.
+    """Set a Core editable attribute or local transformation as one edit.
 
     Parameters
     ----------
     attribute
-        The Core editable attribute to replace.
+        The Core editable attribute or `transformation` to replace.
     values
         Replacement values keyed by occurrence GUID.
 
@@ -265,12 +270,13 @@ class SetObjectAttribute:
         previous = {}
         for guid, value in self.values.items():
             target = document.scene.object(guid)
-            if self.attribute not in target.editable_attributes():
+            if self.attribute != "transformation" and self.attribute not in target.editable_attributes():
                 raise KeyError(f"Scene object attribute is not editable: {self.attribute}.")
             current = getattr(target, self.attribute)
             # ColorDict's mapping equality does not compare the default color.
             same_default = not isinstance(current, ColorDict) or (isinstance(value, ColorDict) and current.default == value.default)
-            if current != value or not same_default:
+            different = current.list != value.list if isinstance(current, Transformation) and isinstance(value, Transformation) else current != value
+            if different or not same_default:
                 previous[guid] = deepcopy(current)
                 updates.append((target, deepcopy(value)))
 
@@ -280,10 +286,38 @@ class SetObjectAttribute:
         applied = []
         try:
             for target, value in updates:
-                target.update_editable_attribute(self.attribute, value)
+                self._set_value(target, value)
                 applied.append(target)
         except Exception:
             for target in reversed(applied):
-                target.update_editable_attribute(self.attribute, previous[target.guid])
+                self._set_value(target, previous[target.guid])
             raise
         return SetObjectAttribute(self.attribute, previous)
+
+    def _set_value(self, target: "SceneObject", value: object) -> None:
+        """Set a local placement through Core or use its editable attribute contract.
+
+        Parameters
+        ----------
+        target
+            The scene occurrence to update.
+        value
+            The new value for this command's attribute.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point, Translation
+        >>> from compas.scene import Scene
+        >>> occurrence = Scene().add(Point(0, 0, 0))
+        >>> move = Translation.from_vector([1, 0, 0])
+        >>> SetObjectAttribute("transformation", {occurrence.guid: move})._set_value(occurrence, move)
+        >>> occurrence.transformation == move
+        True
+
+        """
+        if self.attribute == "transformation":
+            if value is not None and not isinstance(value, Transformation):
+                raise TypeError("Expected a COMPAS transformation or None.")
+            target.transformation = value
+        else:
+            target.update_editable_attribute(self.attribute, value)
