@@ -67,6 +67,7 @@ class ViewerWindow(QMainWindow):
 
     scene_refreshed = Signal()
     selection_changed = Signal()
+    item_selection_changed = Signal()
     viewport_selection_cleared = Signal()
     isolation_changed = Signal()
     render_mode_changed = Signal()
@@ -260,6 +261,7 @@ class ViewerWindow(QMainWindow):
                 action.triggered.connect(update_actions)
         self.scene_refreshed.connect(update_actions)
         self.selection_changed.connect(update_actions)
+        self.item_selection_changed.connect(update_actions)
         self.isolation_changed.connect(update_actions)
         self.render_mode_changed.connect(update_actions)
         self._viewport.distance_measurement_changed.connect(update_actions)

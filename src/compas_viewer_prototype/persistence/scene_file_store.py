@@ -85,9 +85,7 @@ class SceneFileStore:
         try:
             with ZipFile(path) as archive:
                 scene = json_loads(archive.read("scene.json").decode("utf-8"))
-                codec = nullcontext() if self._brep_backend is None else brep_json_context(backend=self._brep_backend)
-                with codec:
-                    items = json_loads(archive.read("items.json").decode("utf-8"))
+                items = self._decode_data(archive.read("items.json").decode("utf-8"))
         except (BadZipFile, KeyError) as error:
             raise ValueError(f"Invalid COMPAS scene archive: {path.name}.") from error
         except DecoderError as error:
@@ -102,6 +100,61 @@ class SceneFileStore:
         document = SceneDocument(scene, item_store=item_store)
         _check_bindings(scene)
         return document
+
+    def load_data(self, path: Path) -> list[Data]:
+        """Read a standalone COMPAS JSON item or list using the configured BRep codec.
+
+        Parameters
+        ----------
+        path
+            The COMPAS JSON file to read.
+
+        Returns
+        -------
+        list[Data]
+            The decoded items, in file order.
+
+        Examples
+        --------
+        >>> from compas.data import json_dump
+        >>> from compas.geometry import Point
+        >>> with TemporaryDirectory() as directory:
+        ...     path = Path(directory) / "point.json"
+        ...     json_dump(Point(1, 2, 3), path)
+        ...     items = SceneFileStore().load_data(path)
+        >>> tuple(items[0])
+        (1.0, 2.0, 3.0)
+
+        """
+        items = self._decode_data(path.read_text(encoding="utf-8"))
+        if isinstance(items, Data):
+            return [items]
+        if isinstance(items, list) and all(isinstance(item, Data) for item in items):
+            return items
+        raise TypeError("Choose a COMPAS JSON file containing one data item or a list of data items.")
+
+    def _decode_data(self, payload: str) -> object:
+        """Decode the given item data in the configured COMPAS JSON context.
+
+        Parameters
+        ----------
+        payload
+            The serialized COMPAS JSON.
+
+        Returns
+        -------
+        object
+            The decoded value, before validation by the caller.
+
+        Examples
+        --------
+        >>> SceneFileStore()._decode_data("[]")
+        []
+
+        """
+        codec = nullcontext() if self._brep_backend is None else brep_json_context(backend=self._brep_backend)
+        with codec:
+            return json_loads(payload)
 
     def save(self, document: SceneDocument, path: Path) -> None:
         """Atomically save the scene and every item in the document store.

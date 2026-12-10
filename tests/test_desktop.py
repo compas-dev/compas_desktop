@@ -54,6 +54,7 @@ from PySide6.QtWidgets import QWidget
 
 from compas.colors import Color
 from compas.data import json_dump
+from compas.data import json_load
 from compas.datastructures import Graph
 from compas.datastructures import Mesh
 from compas.datastructures import VolMesh
@@ -127,6 +128,7 @@ from compas_viewer_prototype.persistence import load_scene_json
 from compas_viewer_prototype.rendering import MeshRenderer
 from compas_viewer_prototype.rendering import SceneDrawing
 from compas_viewer_prototype.standard import register_sidebar_actions
+from compas_viewer_prototype.standard.geometry_dialog import GeometryDialog
 from compas_viewer_prototype.theme import DARK_THEME
 from compas_viewer_prototype.theme import LIGHT_THEME
 from docs.examples.first_scene import build_viewer
@@ -204,12 +206,12 @@ def test_default_scene_panel_tracks_editor_and_edit_menu():
     window.close()
 
 
-def test_scene_menu_adds_groups_and_items_and_exports_selection(tmp_path, monkeypatch):
+def test_scene_menu_places_existing_items_and_exports_selection(tmp_path, monkeypatch):
     viewer = Viewer(SceneDocument(Scene()))
     add_group = _menu_action(viewer, "Scene", "Add Group…")
-    add_item = _menu_action(viewer, "Scene", "Add Item…")
+    add_object = _menu_action(viewer, "Scene", "Add Object…")
     export_selected = _menu_action(viewer, "Scene", "Export Selected…")
-    assert not export_selected.isEnabled()
+    assert not add_object.isEnabled() and not export_selected.isEnabled()
 
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Survey", True))
     add_group.trigger()
@@ -218,11 +220,21 @@ def test_scene_menu_adds_groups_and_items_and_exports_selection(tmp_path, monkey
     assert viewer.selected_object_guids == (group.guid,)
 
     source = tmp_path / "points.json"
-    json_dump([Point(1, 2, 3), Point(4, 5, 6)], source)
+    points = [Point(1, 2, 3), Point(4, 5, 6)]
+    json_dump(points, source)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
-    add_item.trigger()
+    _menu_action(viewer, "Data", "Import…").trigger()
+    assert add_object.isEnabled() and not group.children
+    store = viewer.editor.document.item_store
+    assert tuple(store) == tuple(point.guid for point in points)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda parent, title, label, choices, *, current, editable: (choices[current], True))
+    for point in points:
+        viewer.select_items((point.guid,))
+        viewer.select_object(group.guid)
+        add_object.trigger()
     occurrences = group.children
-    assert len(occurrences) == 2
+    assert [obj.item is store[point.guid] for obj, point in zip(occurrences, points, strict=True)] == [True, True]
+    viewer.select_objects(obj.guid for obj in occurrences)
     assert viewer.selected_object_guids == tuple(obj.guid for obj in occurrences)
     assert export_selected.isEnabled()
 
@@ -240,13 +252,69 @@ def test_scene_menu_adds_groups_and_items_and_exports_selection(tmp_path, monkey
     _menu_action(viewer, "Scene", "Export…").trigger()
     assert destination.with_suffix(".gltf").is_file()
     assert viewer.document_path is None
-    assert [entry.label for entry in viewer.editor.history] == ["Add group", "Add items"]
+    assert [entry.label for entry in viewer.editor.history] == ["Add group", "Add data", "Add items", "Add items"]
 
     assert viewer.editor.undo()
-    assert not group.children
+    assert viewer.editor.undo()
+    assert not group.children and len(store) == 2
+    assert viewer.editor.redo()
     assert viewer.editor.redo()
     assert group.children == occurrences
     viewer.window.close()
+
+
+def test_data_menu_creates_and_exports_unplaced_items(tmp_path, monkeypatch):
+    scene = Scene()
+    existing = scene.add(Box(name="Sample box"))
+    viewer = Viewer(SceneDocument(scene))
+    archive = tmp_path / "inventory.compasscene"
+    try:
+        viewer.save_document(archive)
+        table = viewer.window.findChild(QTableWidget, "viewerDataTable")
+        export_selected = _menu_action(viewer, "Data", "Export Selected…")
+        assert not export_selected.isEnabled()
+        add_point = _menu_action(viewer, "Data", "Add Primitive", "Point…")
+        monkeypatch.setattr(GeometryDialog, "exec", lambda dialog: 0)
+        add_point.trigger()
+        assert table.rowCount() == 1 and not viewer.has_unsaved_changes
+
+        def create_point(dialog):
+            name, coordinates = dialog.findChildren(QLineEdit)
+            name.setText("Survey marker")
+            coordinates.setText("nan, 2, 3")
+            dialog.accept()
+            assert dialog.item is None
+            coordinates.setText("1, 2, 3")
+            dialog.accept()
+            return dialog.result()
+
+        monkeypatch.setattr(GeometryDialog, "exec", create_point)
+        add_point.trigger()
+        _, point = viewer.editor.document.item_store.values()
+        assert point.name == "Survey marker" and tuple(point) == (1.0, 2.0, 3.0)
+        assert scene.objects == [existing] and viewer.has_unsaved_changes
+
+        table.selectRow(1)
+        assert viewer.selected_item_guids == (point.guid,) and not viewer.selected_object_guids
+        assert export_selected.isEnabled()
+        selected_path = tmp_path / "marker.json"
+        all_path = tmp_path / "inventory.json"
+        destinations = {"Export Data": all_path, "Export Selected Data": selected_path}
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda parent, title, **kwargs: (str(destinations[title].with_suffix("")), ""))
+        export_selected.trigger()
+        _menu_action(viewer, "Data", "Export…").trigger()
+        assert [item.guid for item in json_load(selected_path)] == [point.guid]
+        assert [item.guid for item in json_load(all_path)] == [existing.item_guid, point.guid]
+        assert viewer.editor.undo() and not export_selected.isEnabled()
+        assert table.rowCount() == 1 and viewer.editor.redo()
+        assert viewer.editor.document.item_store[point.guid] is point
+
+        viewer.save_document()
+        viewer.open_document(archive)
+        assert tuple(viewer.editor.document.item_store[point.guid]) == tuple(point)
+        assert len(viewer.scene.objects) == 1
+    finally:
+        viewer.window.close()
 
 
 def test_scene_tree_drop_moves_rows_into_and_out_of_a_group(monkeypatch):

@@ -114,11 +114,10 @@ class DataPanel(QSplitter):
         self.addWidget(inventory)
         self.addWidget(self._details)
 
-        self._table.itemSelectionChanged.connect(self._refresh_details)
         self._table.itemSelectionChanged.connect(self._select_occurrences)
         self._table.cellClicked.connect(self._select_occurrences)
+        viewer.item_selection_changed.connect(self._refresh_details)
         viewer.scene_refreshed.connect(self._refresh_details)
-        viewer.viewport_selection_cleared.connect(self._clear_selection)
         self._refresh_details()
 
     def showEvent(self, event: "QShowEvent") -> None:
@@ -151,7 +150,7 @@ class DataPanel(QSplitter):
         >>> table.selectAll()  # doctest: +SKIP
 
         """
-        guids = self._table.selected_guids
+        guids = self._viewer.selected_item_guids
         self._add_button.setEnabled(bool(guids))
         if not guids:
             self._details.setPlainText("Select a data item to see its details.")
@@ -170,23 +169,7 @@ class DataPanel(QSplitter):
         >>> table.selectRow(0)  # doctest: +SKIP
 
         """
-        guids = set(self._table.selected_guids)
-        self._viewer.select_objects(obj.guid for obj in self._viewer.scene.objects if obj.item_guid in guids)
-
-    @Slot()
-    def _clear_selection(self) -> None:
-        """Clear the selected data rows and details after an empty viewport pick.
-
-        Examples
-        --------
-        Select a data row, then click an empty area of the viewport.
-
-        >>> QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=empty_pixel)  # doctest: +SKIP
-
-        """
-        with QSignalBlocker(self._table):
-            self._table.selectionModel().clear()
-        self._refresh_details()
+        self._viewer.select_items(self._table.selected_guids)
 
     @Slot()
     def _add_occurrences(self) -> None:
@@ -254,6 +237,7 @@ class DataTable(QTableWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setShowGrid(False)
         viewer.scene_refreshed.connect(self.refresh)
+        viewer.item_selection_changed.connect(self._sync_selection)
         self.refresh()
 
     @Slot()
@@ -272,7 +256,6 @@ class DataTable(QTableWidget):
             return
         current = self.item(self.currentRow(), _NAME) if same_document else None
         current_guid = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
-        selected = set(self.selected_guids) if same_document else set()
         scroll = self.verticalScrollBar().value() if same_document else 0
         self._document = document
         self._rows = rows
@@ -286,7 +269,6 @@ class DataTable(QTableWidget):
                 types = {"Type", *(type_name for _, _, type_name, _ in rows)}
                 type_width = min(max(map(metrics.horizontalAdvance, types)), metrics.horizontalAdvance("PolygonalSurface"))
                 self.horizontalHeader().resizeSection(_TYPE, type_width + 12)
-                selection = QItemSelection()
                 for row, (guid, name, type_name, _) in enumerate(rows):
                     name_item = QTableWidgetItem(name)
                     name_item.setData(Qt.ItemDataRole.UserRole, guid)
@@ -295,16 +277,36 @@ class DataTable(QTableWidget):
                     type_item.setToolTip(type_name)
                     self.setItem(row, _NAME, name_item)
                     self.setItem(row, _TYPE, type_item)
-                    if guid in selected:
-                        index = self.model().index(row, _NAME)
-                        selection.select(index, index)
                     if guid == current_guid:
                         self.setCurrentCell(row, _NAME, QItemSelectionModel.SelectionFlag.NoUpdate)
-                self.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+                self._sync_selection()
                 self._apply_palette()
                 self.verticalScrollBar().setValue(scroll)
         finally:
             self.setUpdatesEnabled(True)
+
+    @Slot()
+    def _sync_selection(self) -> None:
+        """Apply the Viewer's data selection to the inventory rows.
+
+        Examples
+        --------
+        >>> viewer.select_items((point.guid,))  # doctest: +SKIP
+
+        """
+        selected = set(self._viewer.selected_item_guids)
+        if selected == set(self.selected_guids):
+            return
+        selection = QItemSelection()
+        for row, (guid, _, _, _) in enumerate(self._rows):
+            if guid in selected:
+                index = self.model().index(row, _NAME)
+                selection.select(index, index)
+        with QSignalBlocker(self):
+            model = self.selectionModel()
+            model.select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+            if not selected:
+                model.clearCurrentIndex()
 
     @property
     def selected_guids(self) -> tuple["UUID", ...]:

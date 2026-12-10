@@ -160,6 +160,27 @@ class SceneRenderer:
             raise ValueError(f"Renderer already registered for {scene_object_type.__name__}.")
         self._draw.register(scene_object_type, draw)
 
+    def supports(self, scene_object_type: type[SceneObject]) -> bool:
+        """Return whether a Core scene-object type has a drawing implementation.
+
+        Parameters
+        ----------
+        scene_object_type
+            The scene-object class to check, including any registered base classes.
+
+        Returns
+        -------
+        bool
+            Whether the type resolves to a registered drawing function.
+
+        Examples
+        --------
+        >>> SceneRenderer().supports(PointObject)
+        True
+
+        """
+        return self._draw.dispatch(scene_object_type) is not _unsupported
+
     def draw(self, scene: Scene, *, include: frozenset[UUID] | None = None, wireframe: bool = False) -> SceneDrawing:
         """Build world-space drawing data, retaining ownership and marker topology.
 

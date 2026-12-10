@@ -49,7 +49,8 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | Edit | Undo, Redo, Document History, Delete Selected, Hide Selected, and Show All. |
 | View | Camera, rendering modes, framing, grid and axes, appearance, and sidebar controls. |
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
-| Scene | Export, Export Selected, Add Group, and Add Item. |
+| Data | Export, Export Selected, Import, and geometry creation. |
+| Scene | Export, Export Selected, Add Group, and Add Object. |
 | Analysis | Measure Distance, Measure Area, and Measure Volume. |
 
 ## Views and display modes

@@ -1,5 +1,6 @@
 """Scene exchange and insertion actions for the default Viewer extension."""
 
+from collections import Counter
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -9,9 +10,6 @@ from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QMessageBox
 
-from compas.data import Data
-from compas.data import json_load
-from compas.data.exceptions import DecoderError
 from compas.scene import Group
 from compas.scene.exceptions import SceneObjectNotRegisteredError
 
@@ -45,14 +43,14 @@ def register_scene_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     Examples
     --------
     >>> register_scene_actions(ExtensionRegistry())
-    ('viewer.export_scene', 'viewer.export_selected', 'viewer.add_group', 'viewer.add_item')
+    ('viewer.export_scene', 'viewer.export_selected', 'viewer.add_group', 'viewer.add_object')
 
     """
     actions = (
         Action("viewer.export_scene", "Export…", partial(_export, selected=False)),
         Action("viewer.export_selected", "Export Selected…", partial(_export, selected=True), enabled=lambda viewer: bool(viewer.selected_object_guids)),
         Action("viewer.add_group", "Add Group…", _add_group),
-        Action("viewer.add_item", "Add Item…", _add_item),
+        Action("viewer.add_object", "Add Object…", _add_object, enabled=lambda viewer: bool(viewer.editor.document.item_store)),
     )
     for action in actions:
         registry.add_action(action)
@@ -111,30 +109,36 @@ def _add_group(viewer: "Viewer") -> None:
         viewer.select_object(group.guid)
 
 
-def _add_item(viewer: "Viewer") -> None:
-    """Choose a COMPAS JSON file containing supported geometry to add.
+def _add_object(viewer: "Viewer") -> None:
+    """Place a selected document item under the active group or scene root.
 
     Parameters
     ----------
     viewer
-        The Viewer that owns the working scene.
+        The Viewer that owns the working scene and data inventory.
 
     Examples
     --------
-    >>> viewer.run_action("viewer.add_item")  # doctest: +SKIP
+    >>> viewer.run_action("viewer.add_object")  # doctest: +SKIP
 
     """
-    filename, _ = QFileDialog.getOpenFileName(viewer.window, "Add Item", filter="COMPAS Geometry JSON (*.json)")
-    if not filename:
+    items = [item for item in viewer.editor.document.item_store.values() if viewer.can_place_data(item)]
+    if not items:
+        QMessageBox.information(viewer.window, "Add Object", "The document has no data items with a Viewer renderer.")
+        return
+    labels = [f"{item.name} ({type(item).__name__})" for item in items]
+    counts = Counter(labels)
+    choices = {f"{label} — {item.guid}" if counts[label] > 1 else label: item for label, item in zip(labels, items, strict=True)}
+    selected = set(viewer.selected_item_guids)
+    current = next((index for index, item in enumerate(items) if item.guid in selected), 0)
+    parent = _selected_group(viewer)
+    choice, accepted = QInputDialog.getItem(viewer.window, "Add Object", "Data item", list(choices), current=current, editable=False)
+    if not accepted:
         return
     try:
-        data = json_load(Path(filename))
-        items = data if isinstance(data, list) else [data]
-        if not items or not all(isinstance(item, Data) for item in items):
-            raise TypeError("Choose a COMPAS JSON file containing one geometry item or a list of geometry items.")
-        viewer.add_items(items, parent=_selected_group(viewer))
-    except (OSError, TypeError, ValueError, LookupError, DecoderError, SceneObjectNotRegisteredError) as error:
-        QMessageBox.critical(viewer.window, "Could not add item", str(error))
+        viewer.add_items((choices[choice],), parent=parent)
+    except (TypeError, ValueError, LookupError, SceneObjectNotRegisteredError) as error:
+        QMessageBox.critical(viewer.window, "Could not add scene object", str(error))
 
 
 def _selected_group(viewer: "Viewer") -> UUID | None:

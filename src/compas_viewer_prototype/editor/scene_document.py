@@ -87,7 +87,40 @@ class SceneDocument:
         """
         return MappingProxyType(self._items)
 
-    def _discard_unreferenced_items(self, guids: Iterable["UUID"]) -> None:
+    def _insert_items(self, items: Iterable["Data"]) -> tuple["Data", ...]:
+        """Put unplaced data in the store, copying items whose GUID is already in use.
+
+        Parameters
+        ----------
+        items
+            New document data, in insertion order.
+
+        Returns
+        -------
+        tuple[Data, ...]
+            The items added to the store.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> document = SceneDocument(Scene())
+        >>> point = Point(1, 2, 3)
+        >>> document._insert_items((point, point)) == (point,)
+        True
+
+        """
+        added: dict[UUID, Data] = {}
+        for item in items:
+            existing = added.get(item.guid, self._items.get(item.guid))
+            if existing is item:
+                continue
+            if existing is not None:
+                item = item.copy()
+            added[item.guid] = item
+        self._items.update(added)
+        return tuple(added.values())
+
+    def _discard_unreferenced_items(self, guids: Iterable["UUID"]) -> tuple["Data", ...]:
         """Reverse the introduction of data during a failed or undone insertion.
 
         Parameters
@@ -95,21 +128,27 @@ class SceneDocument:
         guids
             Items introduced by the insertion being reversed.
 
+        Returns
+        -------
+        tuple[Data, ...]
+            The items actually removed, in the requested order.
+
         Examples
         --------
         >>> from compas.geometry import Point
         >>> point = Point(0, 0, 0)
         >>> document = SceneDocument(Scene(), item_store={point.guid: point})
-        >>> document._discard_unreferenced_items((point.guid,))
+        >>> document._discard_unreferenced_items((point.guid,)) == (point,)
+        True
         >>> document.item_store == {}
         True
 
         """
-        candidates = set(guids)
-        if candidates:
-            referenced = {entry.item_guid for entry in chain(self.scene.object_store.values(), self.scene.annotations)}
-            for guid in candidates - referenced:
-                self._items.pop(guid, None)
+        candidates = tuple(dict.fromkeys(guids))
+        if not candidates:
+            return ()
+        referenced = {entry.item_guid for entry in chain(self.scene.object_store.values(), self.scene.annotations)}
+        return tuple(self._items.pop(guid) for guid in candidates if guid not in referenced and guid in self._items)
 
 
 class DocumentChange(Enum):
@@ -125,4 +164,5 @@ class DocumentChange(Enum):
     """
 
     OBJECT_NAME = auto()
+    ITEMS = auto()
     SCENE = auto()

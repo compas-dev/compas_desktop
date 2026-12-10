@@ -184,7 +184,7 @@ class ScenePresenter:
         True
 
         """
-        if change is DocumentChange.OBJECT_NAME:
+        if change is not DocumentChange.SCENE:
             return False
         objects = self._document.scene.object_store
         self._isolated_selection = tuple(guid for guid in self._isolated_selection if guid in objects)

@@ -2,11 +2,14 @@
 
 from collections.abc import Iterable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from compas.data import json_dump
 from compas.scene import Scene
 from compas.scene.context import get_sceneobject_cls
+from compas.scene.exceptions import SceneObjectNotRegisteredError
 
 from .config import GridSettings
 from .config import RenderMode
@@ -14,6 +17,7 @@ from .config import ViewerConfig
 from .editor import DocumentChange
 from .editor import DocumentEditor
 from .editor import DocumentStore
+from .editor import InsertData
 from .editor import InsertObjects
 from .editor import SceneDocument
 from .extensions import ExtensionRegistry
@@ -114,6 +118,7 @@ class Viewer:
         self.editor = DocumentEditor(document)
         self._document_path = document_path
         self._selected_object_guids: tuple[UUID, ...] = ()
+        self._selected_item_guids: tuple[UUID, ...] = ()
         self._scene_renderer = registry.scene_renderer
         self._presenter = ScenePresenter(document, self._scene_renderer, wireframe=self.config.viewport.initial_render_mode is RenderMode.WIREFRAME)
 
@@ -365,6 +370,38 @@ class Viewer:
         return self._window.selection_changed
 
     @property
+    def item_selection_changed(self) -> "SignalInstance":
+        """Signal emitted when the selected document items change.
+
+        Returns
+        -------
+        SignalInstance
+            The data selection notification.
+
+        Examples
+        --------
+        >>> viewer.item_selection_changed.connect(update_items)  # doctest: +SKIP
+
+        """
+        return self._window.item_selection_changed
+
+    @property
+    def selected_item_guids(self) -> tuple[UUID, ...]:
+        """Return the selected data GUIDs, including any unplaced items.
+
+        Returns
+        -------
+        tuple[UUID, ...]
+            The item identifiers in selection order.
+
+        Examples
+        --------
+        >>> viewer.selected_item_guids  # doctest: +SKIP
+
+        """
+        return self._selected_item_guids
+
+    @property
     def viewport_selection_cleared(self) -> "SignalInstance":
         """Signal emitted when an empty viewport pick replaces the selection.
 
@@ -477,6 +514,42 @@ class Viewer:
         """
         self._viewport.toggle_grid()
 
+    def select_items(self, guids: Iterable[UUID]) -> None:
+        """Select document data and highlight the scene objects that use it.
+
+        Parameters
+        ----------
+        guids
+            Item identifiers from the working document. Ignore missing identifiers.
+
+        Examples
+        --------
+        >>> viewer.select_items((point.guid,))  # doctest: +SKIP
+
+        """
+        self._set_item_selection(guids)
+        selected = set(self._selected_item_guids)
+        self.select_objects(obj.guid for obj in self.scene.objects if obj.item_guid in selected)
+
+    def _set_item_selection(self, guids: Iterable[UUID]) -> None:
+        """Update the data selection without changing the scene selection.
+
+        Parameters
+        ----------
+        guids
+            Item identifiers to retain if they are still in the document.
+
+        Examples
+        --------
+        >>> viewer._set_item_selection(())  # doctest: +SKIP
+
+        """
+        store = self.editor.document.item_store
+        selection = tuple(guid for guid in dict.fromkeys(guids) if guid in store)
+        if selection != self._selected_item_guids:
+            self._selected_item_guids = selection
+            self.item_selection_changed.emit()
+
     def new_document(self) -> None:
         """Replace the working document with an empty scene and clear the edit history.
 
@@ -577,6 +650,100 @@ class Viewer:
         if self.editor.execute(InsertObjects(tuple(objects), parent), label="Add items"):
             self.select_objects(obj.guid for obj in objects)
         return tuple(objects)
+
+    def add_data(self, items: Iterable["Data"]) -> bool:
+        """Insert data into the working document as a single undoable edit.
+
+        An item already stored by identity is reused. Conflicting GUIDs are copied.
+
+        Parameters
+        ----------
+        items
+            COMPAS data to add to the inventory.
+
+        Returns
+        -------
+        bool
+            Whether the edit added any data.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> viewer.add_data([Point(1, 2, 3)])  # doctest: +SKIP
+        True
+
+        """
+        return self.editor.execute(InsertData(tuple(items)))
+
+    def import_data(self, path: Path) -> bool:
+        """Load COMPAS JSON into the document inventory as one undoable edit.
+
+        Parameters
+        ----------
+        path
+            A file with one COMPAS data item or a list of items.
+
+        Returns
+        -------
+        bool
+            Whether any data was added to the inventory.
+
+        Examples
+        --------
+        >>> viewer.import_data(Path("survey-points.json"))  # doctest: +SKIP
+        True
+
+        """
+        file_store = self.store if isinstance(self.store, SceneFileStore) else SceneFileStore()
+        return self.add_data(file_store.load_data(path))
+
+    def export_data(self, path: Path, *, selected: bool = False) -> None:
+        """Export document items as a list of COMPAS JSON objects.
+
+        Parameters
+        ----------
+        path
+            The destination file. Append the JSON suffix if omitted.
+        selected
+            Whether to export only the selected data items.
+
+        Examples
+        --------
+        >>> viewer.export_data(Path("survey-points.json"), selected=True)  # doctest: +SKIP
+
+        """
+        path = path if path.suffix else path.with_suffix(".json")
+        store = self.editor.document.item_store
+        items = [store[guid] for guid in self.selected_item_guids] if selected else list(store.values())
+        with TemporaryDirectory(dir=path.parent) as directory:
+            staged = Path(directory) / path.name
+            json_dump(items, staged, pretty=True)
+            staged.replace(path)
+
+    def can_place_data(self, item: "Data") -> bool:
+        """Check whether the active renderer can display an occurrence of an item.
+
+        Parameters
+        ----------
+        item
+            The data to check.
+
+        Returns
+        -------
+        bool
+            Whether the item has a Core scene-object type with drawing support.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> viewer.can_place_data(Point(1, 2, 3))  # doctest: +SKIP
+        True
+
+        """
+        try:
+            return self._scene_renderer.supports(get_sceneobject_cls(item))
+        except SceneObjectNotRegisteredError:
+            return False
 
     def run_action(self, action_id: str) -> None:
         """Run a registered action, including actions without a UI control.
@@ -862,7 +1029,7 @@ class Viewer:
         self._presenter = presenter
         self._viewport.cancel_distance_measurement()
         self._viewport.set_drawing(presenter.drawing)
-        self.select_object(None)
+        self.select_items(())
         self.fit_scene()
         self.scene_refreshed.emit()
 
@@ -882,6 +1049,7 @@ class Viewer:
         if self._presenter.refresh(change):
             self._viewport.set_drawing(self._presenter.drawing)
             self.select_objects(guid for guid in self._selected_object_guids if guid in self.scene.object_store)
+        self._set_item_selection(self._selected_item_guids)
         self.scene_refreshed.emit()
 
     def _set_isolation(self, selection: tuple[UUID, ...]) -> None:
@@ -943,4 +1111,5 @@ class Viewer:
         """
         self.select_objects((*self._selected_object_guids, *guids) if extend else guids)
         if not extend and not guids:
+            self._set_item_selection(())
             self.viewport_selection_cleared.emit()

@@ -52,7 +52,7 @@ The Scene panel presents the Core hierarchy, keyed by scene-object GUID. A group
 
 The document supplies a GUID-indexed item store to the Core Scene. `SceneDocument.item_store` exposes placed and unplaced data. Removing an occurrence leaves the data in the document. Undoing an insertion also restores the inventory of items introduced by that edit. A standalone Core Scene manages its own bindings. Tree rows and selection use scene-object GUIDs so shared items appear under the correct parents with their own settings.
 
-The stock sidebar's Data tab reads `SceneDocument.item_store` and lists each item once by GUID. It uses the same type icons as the Scene tree. The selected rows set the Viewer selection to the scene objects bound to those item GUIDs. A vertical splitter separates the inventory from the read-only metadata and counts for the selected items. Add to Scene uses the stock insertion command to create scene objects bound to the selected store entries.
+The stock sidebar's Data tab reads `SceneDocument.item_store` and lists each item once by GUID. It uses the same type icons as the Scene tree. The Viewer tracks selected data GUIDs for Data export and uses them to highlight bound scene objects. A vertical splitter separates the inventory from the read-only metadata and counts for the selected items. Data menu creation and import use an undoable inventory edit that reuses the current viewport drawing. **Scene → Add Object** and **Add to Scene** create scene objects bound to existing store entries.
 
 ## Core Scene and visualization contexts
 

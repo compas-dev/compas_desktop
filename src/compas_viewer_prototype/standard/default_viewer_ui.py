@@ -9,6 +9,7 @@ from ..extensions import Menu
 from ..extensions import WindowLayout
 from ..interaction.shortcuts import FOCUS_SELECTED_SHORTCUT
 from .analysis_actions import register_analysis_actions
+from .data_actions import register_data_actions
 from .document_history import show_document_history
 from .file_actions import register_file_actions
 from .scene_actions import register_scene_actions
@@ -32,7 +33,7 @@ class DefaultViewerUI:
     >>> registry = ExtensionRegistry()
     >>> DefaultViewerUI().register(registry)
     >>> [menu.title for menu in registry.resolve_layout().menus]
-    ['File', 'Edit', 'Scene', 'View', 'Select', 'Analysis']
+    ['File', 'Edit', 'Data', 'Scene', 'View', 'Select', 'Analysis']
 
     """
 
@@ -53,7 +54,8 @@ class DefaultViewerUI:
 
         """
         file_actions = register_file_actions(registry)
-        export_scene, export_selected, add_group, add_item = register_scene_actions(registry)
+        data_menu = register_data_actions(registry)
+        export_scene, export_selected, add_group, add_object = register_scene_actions(registry)
         view_actions = register_view_actions(registry)
         render_actions = register_render_mode_actions(registry)
         settings_actions = register_viewport_settings_actions(registry)
@@ -94,7 +96,8 @@ class DefaultViewerUI:
                         "Edit",
                         ("viewer.undo", "viewer.redo", "viewer.document_history", delete_selected, None, *visibility_actions),
                     ),
-                    Menu("Scene", (export_scene, export_selected, None, add_group, add_item)),
+                    data_menu,
+                    Menu("Scene", (export_scene, export_selected, None, add_group, add_object)),
                     Menu(
                         "View",
                         (

@@ -12,13 +12,21 @@ Select one or more objects in the Scene tree to edit their shared Core attribute
 
 The available controls depend on the selected object's [geometry type](display-settings.md).
 
-## Import, move, and export objects
+## Place, move, and export objects
 
 **Export** writes the whole scene. **Export Selected** writes the selected objects and includes the contents of selected groups. JSON is the default and preserves the Core scene hierarchy, authored settings, and bound data. USD (`.usda` or `.usd`) and glTF (`.gltf`) write visible scene geometry in world coordinates, with colors and opacity. The resulting files are self-contained. USD approximates viewport point and line sizes in world units. glTF uses the receiving application's point and line widths.
 
-**Add Group** creates a group. **Add Item** imports a supported geometry item or a list of items from a file written by COMPAS `json_dump`. These actions add to a single selected group or to the scene's top level. Drag selected rows onto a group to move them inside it. Drop between top-level rows or in the empty tree area to move them out. Objects keep their local transformations and inherit their new ancestors' transformations. Reordering and regrouping can be undone from **Edit**.
+**Add Group** creates a group. **Scene → Add Object** lets you choose an existing data item and adds a scene object that shares it. Both actions add inside a single selected group or at scene level. Drag selected rows onto a group to move them inside it. Drop between top-level rows or in the empty tree area to move them out. Objects keep their local transformations and inherit their new ancestors' transformations. Reordering and regrouping can be undone from **Edit**.
 
 From a script, call `viewer.export_scene(Path("detail.gltf"), selected=True)` or `viewer.add_items([Point(1, 2, 3)])`. Use `load_scene_json` from `compas_viewer_prototype.persistence` to read a lossless Scene JSON export with its items already bound.
+
+## Create, import, and export data
+
+Use the **Data** menu to add a primitive, curve, surface, shape, polygon, planar region, or point cloud. Set the name and geometry parameters in the dialog. For meshes, graphs, and other COMPAS data, use **Data → Import** with a JSON file containing one item or a list of items. New and imported data appear in the Data tab. Use **Scene → Add Object** or the Data tab's **Add to Scene** button to place them.
+
+**Data → Export** writes every item in the inventory, including unplaced items. **Data → Export Selected** writes the selected rows in the Data tab. Both write a list in COMPAS JSON that you can import again. Use the Scene menu to export placements, hierarchy, and display settings.
+
+From Python, use `viewer.add_data([Point(1, 2, 3)])`, `viewer.import_data(Path("survey.json"))`, or `viewer.export_data(Path("survey.json"), selected=True)`. Import uses the same configured BRep backend as scene archives.
 
 ## Inspect document data
 

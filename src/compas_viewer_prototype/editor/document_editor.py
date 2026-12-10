@@ -356,7 +356,7 @@ class DocumentEditor:
                 changes.add(change)
         finally:
             if changes:
-                self._notify(DocumentChange.SCENE if DocumentChange.SCENE in changes else DocumentChange.OBJECT_NAME)
+                self._notify(next(change for change in (DocumentChange.SCENE, DocumentChange.ITEMS, DocumentChange.OBJECT_NAME) if change in changes))
         return bool(changes)
 
     def refresh_scene(self) -> None:
