@@ -161,7 +161,7 @@ def test_first_scene_tutorial_shares_data_across_placements(tmp_path):
         assert first.item is second.item and first.transformation != second.transformation
         assert tuple(viewer.editor.document.item_store) == (first.item_guid,)
         sidebar = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
-        assert [sidebar.tabText(index) for index in range(sidebar.count())] == ["Scene", "Data"]
+        assert [sidebar.tabText(index) for index in range(sidebar.count())] == ["Scene", "Data", "Annotations"]
 
         viewer.select_object(second.guid)
         assert viewer.selected_object_guids == (second.guid,)
@@ -2280,8 +2280,10 @@ def test_data_tab_tracks_document_items_and_details(tmp_path):
         tabs = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
         table = tabs.findChild(QTableWidget, "viewerDataTable")
         details = tabs.findChild(QTextBrowser, "viewerDataDetails")
-        assert [tabs.tabText(i) for i in range(tabs.count())] == ["Scene", "Data"]
+        assert [tabs.tabText(i) for i in range(tabs.count())] == ["Scene", "Data", "Annotations"]
         assert tabs.currentIndex() == 0
+        tabs.setCurrentIndex(2)
+        assert tabs.currentWidget().objectName() == "viewerAnnotationsPlaceholder"
         tabs.setCurrentIndex(1)
         assert table.rowCount() == 2
         assert [[table.item(row, column).text() for column in range(table.columnCount())] for row in range(2)] == [

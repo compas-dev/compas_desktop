@@ -16,6 +16,7 @@ from PySide6.QtGui import QPen
 from PySide6.QtGui import QPolygonF
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame
+from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QSplitter
@@ -400,8 +401,8 @@ class _ScenePanel(QWidget):
             self._split_initialized = True
 
 
-def _scene_and_data_tabs(viewer: "Viewer") -> QTabWidget:
-    """Place the Scene editor and Data inspector in one sidebar.
+def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
+    """Build the tabbed sidebar with an Annotations placeholder.
 
     Parameters
     ----------
@@ -411,13 +412,13 @@ def _scene_and_data_tabs(viewer: "Viewer") -> QTabWidget:
     Returns
     -------
     QTabWidget
-        The Scene and Data pages, with Scene shown initially.
+        The Scene, Data, and Annotations pages, with Scene shown initially.
 
     Examples
     --------
-    >>> tabs = _scene_and_data_tabs(viewer)  # doctest: +SKIP
-    >>> tabs.tabText(1)  # doctest: +SKIP
-    'Data'
+    >>> tabs = _sidebar_tabs(viewer)  # doctest: +SKIP
+    >>> tabs.tabText(2)  # doctest: +SKIP
+    'Annotations'
 
     """
     tabs = QTabWidget()
@@ -426,16 +427,22 @@ def _scene_and_data_tabs(viewer: "Viewer") -> QTabWidget:
     tabs.tabBar().setDrawBase(False)
     tabs.addTab(_ScenePanel(viewer), "Scene")
     tabs.addTab(DataPanel(viewer), "Data")
+    annotations = QLabel("Annotation tools will appear here.")
+    annotations.setObjectName("viewerAnnotationsPlaceholder")
+    annotations.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+    annotations.setMargin(10)
+    annotations.setWordWrap(True)
+    tabs.addTab(annotations, "Annotations")
     return tabs
 
 
 def scene_panel(*, include_data: bool = False) -> Panel:
-    """Return the stock Scene panel, optionally tabbed with document data.
+    """Return the stock Scene panel or the tabbed sidebar.
 
     Parameters
     ----------
     include_data
-        Include the Data tab beside the Scene tree and object settings.
+        Include Data and the Annotations placeholder beside Scene.
 
     Returns
     -------
@@ -451,4 +458,4 @@ def scene_panel(*, include_data: bool = False) -> Panel:
     'Scene'
 
     """
-    return Panel("viewer.scene", "Scene", _scene_and_data_tabs if include_data else _ScenePanel)
+    return Panel("viewer.scene", "Scene", _sidebar_tabs if include_data else _ScenePanel)

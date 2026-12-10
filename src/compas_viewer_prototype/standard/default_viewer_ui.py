@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 class DefaultViewerUI:
-    """Contribute the standard menus, navigation toolbar, and Scene and Data tabs.
+    """Contribute the standard menus, navigation toolbar, and tabbed sidebar.
 
     Examples
     --------
