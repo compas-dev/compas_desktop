@@ -8,8 +8,8 @@ from compas.geometry import Frame
 from compas.geometry import Sphere
 from compas.geometry import Torus
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
 
 scene = Scene()
 scene.add(Box(1.5, 1.1, 1.15, frame=Frame([-2.9, -1.5, 0.575])), name="Box", color="BE8856", edge_color="F5CC9A", show_vertices=True, vertex_color="F5CC9A")

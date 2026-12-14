@@ -2,11 +2,11 @@
 
 import pytest
 
-from compas_viewer_prototype.extensions import Action
-from compas_viewer_prototype.extensions import ExtensionRegistry
-from compas_viewer_prototype.extensions import Menu
-from compas_viewer_prototype.extensions import WindowLayout
-from compas_viewer_prototype.standard import DefaultViewerUI
+from compas_desktop.extensions import Action
+from compas_desktop.extensions import ExtensionRegistry
+from compas_desktop.extensions import Menu
+from compas_desktop.extensions import WindowLayout
+from compas_desktop.standard import DefaultViewerUI
 
 
 def test_bare_and_standard_layouts_use_the_same_registry():
@@ -36,7 +36,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
         None,
     )
     assert "viewer.invert_selection" in select_menu.actions
-    assert analysis_menu.actions == ("viewer.measure_distance", "viewer.measure_area", "viewer.measure_volume")
+    assert analysis_menu.actions == ("viewer.measure_distance", "viewer.add_fixed_distance_dimension", "viewer.measure_area", "viewer.measure_volume")
     assert set(standard.actions) == {action for menu in layout.menus for action in menu.action_ids()}
 
 

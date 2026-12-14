@@ -85,10 +85,15 @@ from compas.geometry import Transformation
 from compas.geometry import Translation
 from compas.geometry import Vector
 from compas.scene import ArcObject
+from compas.scene import ArrowAnnotation
 from compas.scene import BoxObject
 from compas.scene import BrepObject
 from compas.scene import CircleObject
+from compas.scene import ComponentAnchor
 from compas.scene import CurveObject
+from compas.scene import DimensionStyle
+from compas.scene import DistanceDimension
+from compas.scene import DistanceDimensionLayout
 from compas.scene import EllipseObject
 from compas.scene import FrameObject
 from compas.scene import HyperbolaObject
@@ -97,6 +102,7 @@ from compas.scene import MeshObject
 from compas.scene import ParabolaObject
 from compas.scene import PlanarRegionObject
 from compas.scene import PlaneObject
+from compas.scene import PointAnchor
 from compas.scene import PointcloudObject
 from compas.scene import PointObject
 from compas.scene import PolygonalSurfaceObject
@@ -104,36 +110,40 @@ from compas.scene import PolygonObject
 from compas.scene import PolyhedronObject
 from compas.scene import PolylineObject
 from compas.scene import Scene
+from compas.scene import SceneAnnotation
 from compas.scene import SceneStateField
 from compas.scene import ShapeObject
 from compas.scene import SurfaceObject
+from compas.scene import TextAnnotation
 from compas.scene import VectorObject
 from compas.scene import VolMeshObject
-from compas_viewer_prototype import GridSettings
-from compas_viewer_prototype import RenderMode
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import View
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype import ViewerConfig
-from compas_viewer_prototype import ViewportColors
-from compas_viewer_prototype import ViewportConfig
-from compas_viewer_prototype import WindowConfig
-from compas_viewer_prototype.desktop.distance_overlay import DistanceOverlay
-from compas_viewer_prototype.desktop.orientation_overlay import OrientationOverlay
-from compas_viewer_prototype.desktop.viewport import surface_format
-from compas_viewer_prototype.editor import RenameObject
-from compas_viewer_prototype.extensions import Action
-from compas_viewer_prototype.extensions import Menu
-from compas_viewer_prototype.extensions import Panel
-from compas_viewer_prototype.extensions import WindowLayout
-from compas_viewer_prototype.persistence import SceneFileStore
-from compas_viewer_prototype.persistence import load_scene_json
-from compas_viewer_prototype.rendering import MeshRenderer
-from compas_viewer_prototype.rendering import SceneDrawing
-from compas_viewer_prototype.standard import register_sidebar_actions
-from compas_viewer_prototype.standard.geometry_dialog import GeometryDialog
-from compas_viewer_prototype.theme import DARK_THEME
-from compas_viewer_prototype.theme import LIGHT_THEME
+from compas.scene import register_scene_operation
+from compas_desktop import GridSettings
+from compas_desktop import RenderMode
+from compas_desktop import SceneDocument
+from compas_desktop import View
+from compas_desktop import Viewer
+from compas_desktop import ViewerConfig
+from compas_desktop import ViewportColors
+from compas_desktop import ViewportConfig
+from compas_desktop import WindowConfig
+from compas_desktop.desktop.distance_overlay import DistanceOverlay
+from compas_desktop.desktop.orientation_overlay import OrientationOverlay
+from compas_desktop.desktop.viewport import surface_format
+from compas_desktop.editor import RenameObject
+from compas_desktop.editor import SetObjectAttribute
+from compas_desktop.extensions import Action
+from compas_desktop.extensions import Menu
+from compas_desktop.extensions import Panel
+from compas_desktop.extensions import WindowLayout
+from compas_desktop.persistence import SceneFileStore
+from compas_desktop.persistence import load_scene_json
+from compas_desktop.rendering import MeshRenderer
+from compas_desktop.rendering import SceneDrawing
+from compas_desktop.standard import register_sidebar_actions
+from compas_desktop.standard.geometry_dialog import GeometryDialog
+from compas_desktop.theme import DARK_THEME
+from compas_desktop.theme import LIGHT_THEME
 from docs.examples.first_scene import build_viewer
 from docs.examples.masonry_viewer import MasonryExtension
 from docs.examples.masonry_viewer import MasonryUI
@@ -179,7 +189,7 @@ def test_default_scene_panel_tracks_editor_and_edit_menu():
     scene = wall()
     viewer = Viewer(SceneDocument(scene))
     window = viewer._window
-    panel = window.findChild(QTreeWidget)
+    panel = window.findChild(QTreeWidget, "viewerSceneTree")
     assert panel.topLevelItemCount() == len(scene.objects)
     assert panel.topLevelItem(0).text(0) == scene.objects[0].name
 
@@ -326,7 +336,7 @@ def test_scene_tree_drop_moves_rows_into_and_out_of_a_group(monkeypatch):
     local = Translation.from_vector([0, 2, 0])
     point = scene.add(Point(1, 2, 3), transformation=local)
     viewer = Viewer(SceneDocument(scene))
-    tree = viewer.window.findChild(QTreeWidget)
+    tree = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
     viewer.window.show()
     assert QTest.qWaitForWindowExposed(viewer.window, 4000)
     group_row = tree.topLevelItem(0)
@@ -372,7 +382,7 @@ def test_scene_tree_keeps_hierarchy_selection_and_expansion():
     scene.add(meshes, name="Outside")
     viewer = Viewer(SceneDocument(scene))
     try:
-        tree = viewer.window.findChild(QTreeWidget)
+        tree = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
         assert tree.topLevelItemCount() == 2
         root_item = tree.topLevelItem(0)
         branch_item = root_item.child(0)
@@ -409,7 +419,7 @@ def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypa
     viewer = Viewer(SceneDocument(scene))
     try:
         viewer.select_objects((first.guid, second.guid))
-        panel = viewer.window.findChild(QTreeWidget)
+        panel = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
         assert [item.text(0) for item in panel.selectedItems()] == [first.name, second.name]
         color = viewer.window.findChild(QToolButton, "object.color")
         visible = viewer.window.findChild(QCheckBox, "object.show")
@@ -642,25 +652,23 @@ def test_app_can_place_an_action_and_run_it_from_python():
     window.close()
 
 
-def test_viewer_uses_extension_renderer_at_startup_and_refresh():
+def test_viewer_uses_registered_scene_operation_at_startup_and_refresh():
     class WallObject(MeshObject):
         pass
 
     calls = []
 
-    def draw_wall(target: WallObject):
+    def draw_wall(scene, target: WallObject, runtime):
         calls.append(target.name)
-        return MeshRenderer.draw(target)
+        return [MeshRenderer.draw(target)]
 
-    class App:
-        def register(self, registry):
-            registry.scene_renderer.register(WallObject, draw_wall)
+    register_scene_operation("ViewerPrototype", WallObject, "draw", draw_wall)
 
     source = wall().objects[0]
     scene = Scene(context="ViewerPrototype")
     obj = WallObject(item=source.item, name="Wall")
     scene.add_object(obj)
-    viewer = Viewer(SceneDocument(scene), extensions=[App()])
+    viewer = Viewer(SceneDocument(scene), extensions=[])
     assert calls == ["Wall"]
 
     viewer.editor.execute(RenameObject(obj.guid, "Renamed wall"))
@@ -692,7 +700,7 @@ def test_open_action_replaces_document_and_updates_scene_panel(tmp_path, monkeyp
 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(path), ""))
     viewer.run_action("viewer.open")
-    assert viewer.window.findChild(QTreeWidget).topLevelItemCount() == 12
+    assert viewer.window.findChild(QTreeWidget, "viewerSceneTree").topLevelItemCount() == 12
     assert len(viewer.scene.objects) == 12
 
     previous = viewer.editor
@@ -702,7 +710,7 @@ def test_open_action_replaces_document_and_updates_scene_panel(tmp_path, monkeyp
     with pytest.raises(TypeError, match="No renderer"):
         viewer.open_document(path)
     assert viewer.editor is previous
-    assert viewer.window.findChild(QTreeWidget).topLevelItemCount() == 12
+    assert viewer.window.findChild(QTreeWidget, "viewerSceneTree").topLevelItemCount() == 12
 
     saved = tmp_path / "copy.compasscene"
 
@@ -836,7 +844,7 @@ def test_native_selection_grid_theme_and_multisampling(application, appearance, 
     )
     window = viewer.window
     viewport = window.findChild(QOpenGLWidget)
-    panel = window.findChild(QTreeWidget)
+    panel = window.findChild(QTreeWidget, "viewerSceneTree")
     window.show()
     window.raise_()
     window.activateWindow()
@@ -1760,7 +1768,7 @@ def test_native_shift_click_and_directional_selection_windows(application):
         QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, pos=top_left)
         assert viewer.selected_object_guids[0] == outside.guid
         assert set(viewer.selected_object_guids) == {first.guid, second.guid, outside.guid, crossing.guid}
-        tree = window.findChild(QTreeWidget)
+        tree = window.findChild(QTreeWidget, "viewerSceneTree")
         assert {item.text(0) for item in tree.selectedItems()} == {"First", "Second", "Outside", "Crossing"}
 
         QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=top_left)
@@ -2128,7 +2136,7 @@ def test_native_planar_region_polyhedron_and_pointcloud_pick_and_reopen(applicat
     window.activateWindow()
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        tree = window.findChild(QTreeWidget)
+        tree = window.findChild(QTreeWidget, "viewerSceneTree")
         assert all(not tree.topLevelItem(row).icon(0).isNull() for row in range(4))
         assert pick(-4, 0) is None
         assert pick(-4.35, 0) == region_object.guid
@@ -2209,7 +2217,7 @@ def test_native_scene_sidebar_width_split_and_scroll(application):
     viewer = Viewer(SceneDocument(wall()), config=ViewerConfig(window=WindowConfig(height=480)))
     window = viewer.window
     dock = window.findChild(QDockWidget, "viewer.scene")
-    tree = dock.findChild(QTreeWidget)
+    tree = dock.findChild(QTreeWidget, "viewerSceneTree")
     splitter = tree.parentWidget()
     assert isinstance(splitter, QSplitter)
     settings = splitter.widget(1)
@@ -2266,6 +2274,404 @@ def test_native_scene_sidebar_width_split_and_scroll(application):
         window.close()
 
 
+def test_annotations_panel_resolves_anchors_and_reopens_document(tmp_path):
+    scene = Scene()
+    point = scene.add(Point(3, 0, 0))
+    fixed = scene.add_annotation(DistanceDimension(PointAnchor((0, 0, 0)), PointAnchor((3, 0, 0))), name="Fixed")
+    associative = scene.add_annotation(DistanceDimension(PointAnchor((0, 0, 0)), ComponentAnchor(point.guid, "point"), unit="m"), name="Associative")
+    viewer = Viewer(SceneDocument(scene))
+    panel = viewer.window.findChild(QTreeWidget, "viewerAnnotationTree")
+    try:
+        assert panel.topLevelItemCount() == 2
+        assert [panel.topLevelItem(i).text(1) for i in range(2)] == ["3.00", "3.00 m"]
+        viewer.select_object(point.guid)
+        panel.topLevelItem(1).setSelected(True)
+        assert viewer.selected_annotation_guids == (associative.guid,)
+        assert viewer.selected_object_guids == (point.guid,)
+        assert viewer._viewport._annotation_overlay._selected == {associative.guid}
+        assert not viewer.editor.is_modified
+        viewer.select_annotations((fixed.guid, associative.guid, fixed.guid))
+        assert viewer.selected_annotation_guids == (fixed.guid, associative.guid)
+        assert len(panel.selectedItems()) == 2
+        viewer.editor.execute(SetObjectAttribute("transformation", {point.guid: Translation.from_vector([1, 0, 0])}))
+        assert [panel.topLevelItem(i).text(1) for i in range(2)] == ["3.00", "4.00 m"]
+        viewer.editor.undo()
+        assert [panel.topLevelItem(i).text(1) for i in range(2)] == ["3.00", "3.00 m"]
+
+        row = panel.topLevelItem(1)
+        drawing = viewer._viewport._drawing
+        row.setText(0, "Span")
+        row.setCheckState(0, Qt.CheckState.Unchecked)
+        assert (associative.name, associative.show) == ("Span", False)
+        assert viewer._viewport._drawing is drawing
+        viewer.editor.undo()
+        assert row.checkState(0) == Qt.CheckState.Checked
+        viewer.editor.redo()
+
+        label = SceneAnnotation(TextAnnotation("Pier", (1, 0, 0)), name="Pier label")
+        viewer.add_annotation(label)
+        viewer.editor.undo()
+        assert label.item_guid not in viewer.editor.document.item_store
+        viewer.editor.redo()
+        assert viewer.editor.document.item_store[label.item_guid] is label.item
+
+        path = tmp_path / "annotations.compasscene"
+        viewer.save_document(path)
+        viewer.new_document()
+        assert viewer.selected_annotation_guids == ()
+        assert panel.topLevelItemCount() == 0
+        assert viewer._viewport._annotation_overlay.isHidden()
+        viewer.open_document(path)
+        assert tuple(entry.guid for entry in viewer.scene.annotations) == (fixed.guid, associative.guid, label.guid)
+        assert [panel.topLevelItem(i).text(0) for i in range(3)] == ["Fixed", "Span", "Pier label"]
+        assert panel.topLevelItem(1).checkState(0) == Qt.CheckState.Unchecked
+        assert panel.topLevelItem(2).text(1) == "Pier"
+    finally:
+        viewer.window.close()
+
+
+def test_annotation_settings_edit_undo_and_reopen(tmp_path):
+    scene = Scene()
+    label = scene.add_annotation(TextAnnotation("Pier", (1, 0, 0)), name="Label")
+    arrow = scene.add_annotation(ArrowAnnotation((0, 0, 0), (2, 0, 0)))
+    dimension = scene.add_annotation(DistanceDimension(PointAnchor((0, 0, 0)), PointAnchor((3, 0, 0))))
+    viewer = Viewer(SceneDocument(scene))
+    panel = viewer.window.findChild(QGroupBox, "viewerAnnotationSettings")
+
+    def edit(name, text):
+        field = panel.findChild(QLineEdit, f"annotation.{name}")
+        assert field is not None
+        field.setText(text)
+        field.setModified(True)
+        field.editingFinished.emit()
+        return field
+
+    try:
+        viewer.select_annotations((label.guid,))
+        assert panel.findChild(QLineEdit, "annotation.text").text() == "Pier"
+        edit("text", "Column")
+        edit("anchor", "[2, 1, 0]")
+        mode = panel.findChild(QComboBox, "annotation.height_mode")
+        mode.setCurrentText("world")
+        mode.textActivated.emit("world")
+        assert label.item.text == "Column" and label.item.anchor == Point(2, 1, 0)
+        assert label.item.height_mode == "world"
+        visibility = panel.findChild(QCheckBox, "annotation.show")
+        visibility.click()
+        assert not label.show
+        viewer.editor.undo()
+        assert label.show and visibility.isChecked()
+        edit("height", "-1")
+        assert label.item.height == 12
+        assert panel.findChild(QLabel, "annotationSettingsError").text()
+
+        viewer.select_annotations((arrow.guid,))
+        assert panel.findChild(QLineEdit, "annotation.text") is None
+        edit("end", "[0, 0, 0]")
+        assert arrow.item.end == Point(2, 0, 0)
+        edit("end", "[2, 1, 0]")
+        assert arrow.item.end == Point(2, 1, 0)
+
+        viewer.select_annotations((dimension.guid,))
+        edit("unit", "m")
+        edit("precision", "3")
+        edit("line_width", "5")
+        edit("arrow_size", "18")
+        edit("layout_offset", "0.5")
+        assert dimension.item.formatted_label(scene) == "3.000 m"
+        assert dimension.style.line_width == 5
+        assert dimension.style.arrow_size == 18
+        assert dimension.layout.offset == 0.5 and dimension.layout.plane_normal == Vector(0, 0, 1)
+        viewer.editor.undo()
+        assert dimension.layout.offset == 0 and dimension.layout.plane_normal is None
+        viewer.editor.redo()
+        assert dimension.layout.offset == 0.5
+
+        path = tmp_path / "settings.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        assert viewer.selected_annotation_guids == ()
+        viewer.select_annotations((dimension.guid,))
+        assert float(panel.findChild(QLineEdit, "annotation.arrow_size").text()) == 18
+        assert panel.findChild(QLineEdit, "annotation.unit").text() == "m"
+        assert viewer.scene.annotation(label.guid).item.text == "Column"
+        assert viewer.scene.annotation(arrow.guid).item.end == Point(2, 1, 0)
+    finally:
+        viewer.window.close()
+
+
+def test_annotation_settings_labels_grow_with_wrapped_text():
+    scene = Scene()
+    entry = scene.add_annotation(DistanceDimension(PointAnchor((0, 0, 0)), PointAnchor((3, 0, 0))))
+    viewer = Viewer(SceneDocument(scene))
+    window = viewer.window
+    dock = next(dock for dock in window.findChildren(QDockWidget) if window.dockWidgetArea(dock) == Qt.DockWidgetArea.RightDockWidgetArea)
+    viewer.select_annotations((entry.guid,))
+    settings = window.findChild(QGroupBox, "viewerAnnotationSettings")
+    labels = [label for label in settings.findChildren(QLabel) if label.buddy() is not None]
+    offset_label = next(label for label in labels if label.text() == "Line offset (scene units)")
+
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        heights = []
+        for width in (190, 360, 190):
+            window.resizeDocks([dock], [width], Qt.Orientation.Horizontal)
+            QTest.qWait(30)
+            for label in labels:
+                assert label.height() >= label.heightForWidth(label.width()), label.text()
+            assert abs(offset_label.width() - offset_label.buddy().width()) <= 2
+            heights.append(offset_label.height())
+        assert heights[0] > heights[1]
+        assert heights[2] == heights[0]
+    finally:
+        window.close()
+
+
+def test_annotation_groups_undo_and_reopen(tmp_path, monkeypatch):
+    if not hasattr(Scene, "annotation_groups"):
+        pytest.skip("This check needs a Core checkout with annotation groups.")
+    scene = Scene()
+    first = scene.add_annotation(TextAnnotation("Section A–A", (-2, 0, 0)), name="Title")
+    second = scene.add_annotation(TextAnnotation("Dimensions", (2, 0, 0)), name="Dimensions", show=False)
+    third = scene.add_annotation(ArrowAnnotation((0, 0, 0), (0, 1, 0)), name="Arrow")
+    viewer = Viewer(SceneDocument(scene))
+    panel = viewer.window.findChild(QWidget, "viewerAnnotations")
+    tree = panel.findChild(QTreeWidget, "viewerAnnotationTree")
+    button = panel.findChild(QPushButton, "groupSelectedAnnotations")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Section A–A", True))
+    try:
+        tree.topLevelItem(0).setSelected(True)
+        tree.topLevelItem(1).setSelected(True)
+        assert button.isEnabled()
+        button.click()
+
+        (group,) = scene.annotation_groups
+        header = tree.topLevelItem(0)
+        assert header.text(0) == "Section A–A"
+        assert header.isExpanded() and header.childCount() == 2
+        assert header.child(0).text(0) == "Title"
+        assert header.child(1).checkState(0) == Qt.CheckState.Unchecked
+        assert tree.topLevelItem(1).text(0) == "Arrow"
+
+        drawing = viewer._viewport._drawing
+        tree.clearSelection()
+        header.setSelected(True)
+        header.setExpanded(False)
+        assert viewer.selected_annotation_guids == (group.guid,)
+        assert viewer._viewport._annotation_overlay._selected == {first.guid, second.guid}
+        assert scene.visible_annotations == (first, third)
+        header.setCheckState(0, Qt.CheckState.Unchecked)
+        assert viewer._viewport._drawing is drawing
+        assert scene.visible_annotations == (third,)
+        assert not second.show
+        assert not header.isExpanded()
+        viewer.editor.undo()
+        assert header.checkState(0) == Qt.CheckState.Checked
+        assert scene.visible_annotations == (first, third)
+        viewer.editor.redo()
+        assert scene.visible_annotations == (third,)
+        header.setText(0, "Section notes")
+
+        tree.clearSelection()
+        tree.topLevelItem(1).setSelected(True)
+        panel._move_selected(group.guid)
+        assert set(scene.annotation_groups[0].members) == {first.guid, second.guid, third.guid}
+        assert scene.visible_annotations == ()
+
+        path = tmp_path / "groups.compasscene"
+        viewer.save_document(path)
+        viewer.new_document()
+        viewer.open_document(path)
+        assert scene is not viewer.scene
+        restored = viewer.scene.annotation_groups[0]
+        assert restored.guid == group.guid and restored.name == "Section notes" and not restored.show
+        assert restored.members == (first.guid, second.guid, third.guid)
+        assert viewer.scene.visible_annotations == ()
+        tree.topLevelItem(0).setSelected(True)
+        panel._ungroup_selected()
+        assert viewer.scene.annotation_groups == ()
+        assert tuple(entry.guid for entry in viewer.scene.visible_annotations) == (first.guid, third.guid)
+        viewer.editor.undo()
+        assert viewer.scene.annotation_groups == (restored,)
+        assert viewer.scene.visible_annotations == ()
+    finally:
+        viewer.window.close()
+
+
+def test_native_annotation_picking_opens_settings(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    scene.add(Point(-3, -3, 0))
+    scene.add(Point(3, 3, 0))
+    arrow = scene.add_annotation(ArrowAnnotation((-2, 0, 0), (2, 0, 0)))
+    viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
+    window, viewport = viewer.window, viewer._viewport
+    panel = window.findChild(QTreeWidget, "viewerAnnotationTree")
+    tabs = window.findChild(QTabWidget, "viewerSidebarTabs")
+    overlay = viewport._annotation_overlay
+    window.show()
+    window.raise_()
+    window.activateWindow()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        for _ in range(20):
+            QTest.qWait(50)
+            if overlay._hits:
+                break
+        assert overlay._hits
+        matrix = viewport._camera.matrix(viewport.width(), viewport.height())
+        arrow_tip = overlay._project(Point(2, 0, 0), matrix).toPoint()
+        arrow_mid = overlay._project(Point(0, 0, 0), matrix).toPoint()
+
+        assert tabs.currentIndex() == 0
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=arrow_tip + QPoint(-9, 3))
+        assert viewer.selected_annotation_guids == (arrow.guid,)
+        assert tabs.currentIndex() == 2 and panel.topLevelItem(0).isSelected()
+        endpoint = window.findChild(QLineEdit, "annotation.end")
+        assert endpoint.isVisible()
+
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier, pos=arrow_mid)
+        assert viewer.selected_annotation_guids == ()
+        start, end = arrow_mid + QPoint(8, -9), arrow_mid + QPoint(-8, 9)
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(viewport, end)
+        QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=end)
+        assert viewer.selected_annotation_guids == (arrow.guid,)
+
+        endpoint = window.findChild(QLineEdit, "annotation.end")
+        endpoint.setFocus()
+        endpoint.selectAll()
+        QTest.keyClicks(endpoint, "[2, 1, 0]")
+        QTest.keyClick(endpoint, Qt.Key.Key_Return)
+        assert arrow.item.end == Point(2, 1, 0)
+        assert viewer.selected_annotation_guids == (arrow.guid,)
+
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(12, 12))
+        assert viewer.selected_annotation_guids == ()
+        assert panel.selectedItems() == []
+    finally:
+        window.close()
+
+
+def test_native_annotations_are_composed_over_the_viewport(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    scene.add(Point(-3, -3, 0))
+    scene.add(Point(3, 3, 0))
+    text = scene.add_annotation(TextAnnotation("Pier", (-2, 2, 0), height=20), label_background=Color.red())
+    arrow = scene.add_annotation(ArrowAnnotation((-2, 0, 0), (2, 0, 0)))
+    dimension = scene.add_annotation(
+        DistanceDimension(PointAnchor((-2, -1, 0)), PointAnchor((2, -1, 0))),
+        style=DimensionStyle(color=Color.green(), label_offset=12),
+        layout=DistanceDimensionLayout(1, Vector(0, 0, -1)),
+    )
+    config = ViewerConfig(appearance="dark", viewport=ViewportConfig(initial_view=View.TOP, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = viewer._viewport
+    panel = window.findChild(QTreeWidget, "viewerAnnotationTree")
+    window.findChild(QTabWidget, "viewerSidebarTabs").setCurrentIndex(2)
+    viewer.set_viewport_colors(ViewportColors(selection=(0.0, 0.0, 1.0)))
+
+    def pixels():
+        screenshot = window.grab()
+        if screenshot.isNull():
+            return None
+        ratio = screenshot.devicePixelRatio()
+        origin = viewport.mapTo(window, QPoint())
+        rect = QRect(round(origin.x() * ratio), round(origin.y() * ratio), round(viewport.width() * ratio), round(viewport.height() * ratio))
+        return _pixels(screenshot.toImage().copy(rect))[:, :3]
+
+    def composed(*, red=True, green=True, highlighted=False):
+        for _ in range(20):
+            QTest.qWait(50)
+            snapshot = pixels()
+            if snapshot is None:
+                continue
+            green_present = np.any(np.all(snapshot == (0, 255, 0), axis=1))
+            red_present = np.any(np.all(snapshot == (255, 0, 0), axis=1))
+            highlighted_present = np.count_nonzero((snapshot[:, 2] > 160) & (snapshot[:, 0] < 100) & (snapshot[:, 1] < 100)) > 20
+            if green_present == green and red_present == red and highlighted_present == highlighted:
+                return snapshot
+        pytest.fail("The exposed window did not show the expected annotation colors.")
+
+    window.show()
+    window.raise_()
+    window.activateWindow()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        shown = composed()
+        assert tuple(entry.guid for entry in viewer.scene.annotations) == (text.guid, arrow.guid, dimension.guid)
+
+        for index, entry in enumerate((text, arrow, dimension)):
+            row = panel.topLevelItem(index)
+            QTest.mouseClick(panel.viewport(), Qt.MouseButton.LeftButton, pos=panel.visualItemRect(row).center())
+            assert viewer.selected_annotation_guids == (entry.guid,)
+            composed(green=entry is not dimension, highlighted=True)
+
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(12, 12))
+        assert viewer.selected_annotation_guids == ()
+        assert panel.selectedItems() == []
+        composed()
+
+        panel.topLevelItem(1).setCheckState(0, Qt.CheckState.Unchecked)
+        assert not arrow.show
+        for _ in range(10):
+            without_arrow = composed()
+            if np.count_nonzero(shown != without_arrow) > 100:
+                break
+        else:
+            pytest.fail("Hiding the arrow did not change the composed viewport.")
+
+        panel.topLevelItem(0).setCheckState(0, Qt.CheckState.Unchecked)
+        assert not text.show
+        composed(red=False)
+        viewer.editor.undo()
+        assert text.show
+        composed()
+
+        if hasattr(scene, "annotation_groups"):
+            scene.add_annotation_group("Notes", (text.guid, arrow.guid))
+            viewer.refresh_scene()
+            notes = panel.topLevelItem(0)
+            assert notes.text(0) == "Notes" and notes.childCount() == 2
+            notes.setCheckState(0, Qt.CheckState.Unchecked)
+            assert text.show
+            composed(red=False)
+            notes.setCheckState(0, Qt.CheckState.Checked)
+            assert not arrow.show
+            composed()
+
+            QTest.mouseClick(panel.viewport(), Qt.MouseButton.LeftButton, pos=panel.visualItemRect(notes).center())
+            assert viewer.selected_annotation_guids == (scene.annotation_groups[0].guid,)
+            composed(highlighted=True)
+            notes.setCheckState(0, Qt.CheckState.Unchecked)
+            composed(red=False)
+            notes.setCheckState(0, Qt.CheckState.Checked)
+            composed(highlighted=True)
+            viewer.select_annotations(())
+            composed()
+
+        viewer.set_view(View.PERSPECTIVE)
+        for _ in range(20):
+            QTest.qWait(50)
+            perspective = pixels()
+            if perspective is None:
+                continue
+            green_pixels = (perspective[:, 1] > 160) & (perspective[:, 0] < 100) & (perspective[:, 2] < 100)
+            if np.count_nonzero(perspective != without_arrow) > 100 and np.any(green_pixels):
+                break
+        else:
+            pytest.fail("The composed annotations did not reproject when the view changed.")
+    finally:
+        window.close()
+
+
 def test_data_tab_tracks_document_items_and_details(tmp_path):
     mesh = Box(1).to_polygonal_surface().to_mesh()
     mesh.name = "Mesh data"
@@ -2283,7 +2689,7 @@ def test_data_tab_tracks_document_items_and_details(tmp_path):
         assert [tabs.tabText(i) for i in range(tabs.count())] == ["Scene", "Data", "Annotations"]
         assert tabs.currentIndex() == 0
         tabs.setCurrentIndex(2)
-        assert tabs.currentWidget().objectName() == "viewerAnnotationsPlaceholder"
+        assert tabs.currentWidget().objectName() == "viewerAnnotations"
         tabs.setCurrentIndex(1)
         assert table.rowCount() == 2
         assert [[table.item(row, column).text() for column in range(table.columnCount())] for row in range(2)] == [
@@ -2470,7 +2876,7 @@ def test_native_data_tab_selects_items_retints_icons_and_resizes_details(applica
         QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualItemRect(table.item(0, 0)).center())
         QTest.mouseClick(tab_bar, Qt.MouseButton.LeftButton, pos=tab_bar.tabRect(0).center())
         assert tabs.currentIndex() == 0
-        tree = window.findChild(QTreeWidget)
+        tree = window.findChild(QTreeWidget, "viewerSceneTree")
         assert {item.data(0, Qt.ItemDataRole.UserRole) for item in tree.selectedItems()} == {left.guid, right.guid}
         QTest.mouseClick(tab_bar, Qt.MouseButton.LeftButton, pos=tab_bar.tabRect(1).center())
         assert splitter.sizes() == smaller
@@ -2635,7 +3041,9 @@ def test_native_analysis_menu_measures_scene_geometry(application, monkeypatch, 
         assert overlay._label == "3 scene units"
         click(3, 4, 0)
         assert viewer.selected_object_guids == (point.guid,)
-        tree = window.findChild(QTreeWidget)
+        tree = window.findChild(QTreeWidget, "viewerSceneTree")
+        # The synthetic key event still requires an active Qt window for shortcuts.
+        QApplication.setActiveWindow(window)
         tree.setFocus()
         QTest.keyClick(tree, Qt.Key.Key_Escape)
         assert not distance_action.isChecked() and prompt.isHidden() and overlay.isHidden()
@@ -2652,6 +3060,22 @@ def test_native_analysis_menu_measures_scene_geometry(application, monkeypatch, 
         assert not viewer.has_unsaved_changes
         distance_action.trigger()
         assert not distance_action.isChecked() and prompt.isHidden() and overlay.isHidden()
+
+        fixed_action = _menu_action(viewer, "Analysis", "Add Fixed Distance Dimension")
+        fixed_action.trigger()
+        assert not distance_action.isChecked()
+        click(1, 1.5, 2)
+        click(3, 4, 0)
+        assert prompt.isHidden() and overlay.isHidden()
+        (entry,) = viewer.scene.annotations
+        assert isinstance(entry.item, DistanceDimension)
+        assert isinstance(entry.item.start, PointAnchor) and isinstance(entry.item.end, PointAnchor)
+        assert entry.item.distance() == pytest.approx(3.7749172)
+        assert viewer.has_unsaved_changes
+        viewer.editor.undo()
+        assert viewer.scene.annotations == ()
+        viewer.editor.redo()
+        assert viewer.scene.annotations == (entry,)
 
         distance_action.trigger()
         click(1, 1.5, 2)
@@ -2678,7 +3102,7 @@ def test_distance_hover_replaces_a_pending_projection_after_camera_change(monkey
         assert release.wait(3)
         return build_query(drawing, matrix, size)
 
-    monkeypatch.setattr("compas_viewer_prototype.desktop.viewport._BACKGROUND_SNAP_ROWS", 0)
+    monkeypatch.setattr("compas_desktop.desktop.viewport._BACKGROUND_SNAP_ROWS", 0)
     monkeypatch.setattr(SceneDrawing, "snap_query", build)
     try:
         viewer.measure_distance()
@@ -2840,7 +3264,7 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(appearance="dark"))
     window = viewer.window
     dock = window.findChild(QDockWidget, "viewer.scene")
-    tree = dock.findChild(QTreeWidget)
+    tree = dock.findChild(QTreeWidget, "viewerSceneTree")
     settings = dock.findChild(QScrollArea)
     viewer.select_object(point.guid)
     canvas = settings.widget()
@@ -2908,7 +3332,7 @@ def test_native_scene_tree_geometry_icons_and_group_disclosure(application):
     group.add(Box(), name="Box")
     viewer = Viewer(SceneDocument(scene))
     window = viewer.window
-    tree = window.findChild(QTreeWidget)
+    tree = window.findChild(QTreeWidget, "viewerSceneTree")
     branch = tree.topLevelItem(0)
     children = [branch.child(i) for i in range(branch.childCount())]
     window.show()
@@ -3080,7 +3504,7 @@ def test_document_history_menu_rewinds_and_fast_forwards(monkeypatch, tmp_path):
     group = scene.add_group("Assembly")
     point = group.add(Point(0, 0, 0), name="Point")
     viewer = Viewer(SceneDocument(scene))
-    tree = viewer.window.findChild(QTreeWidget)
+    tree = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
     viewer.select_object(point.guid)
     tree.topLevelItem(0).child(0).setText(0, "Control point")
     path = tmp_path / "history.compasscene"

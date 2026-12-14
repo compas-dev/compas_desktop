@@ -4,14 +4,14 @@ from importlib.metadata import distribution
 from pathlib import Path
 from typing import assert_type
 
-import compas_viewer_prototype
+import compas_desktop
 from compas.geometry import Box
 from compas.scene import BoxObject
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype.assets import icon_resource
-from compas_viewer_prototype.assets import shader_source
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
+from compas_desktop.assets import icon_resource
+from compas_desktop.assets import shader_source
 
 
 def verify_installation() -> None:
@@ -24,11 +24,12 @@ def verify_installation() -> None:
     >>> verify_installation()  # doctest: +SKIP
 
     """
-    package = distribution("compas-viewer-prototype")
+    package = distribution("compas-desktop")
+    assert any(plugin.group == "compas.plugins" and plugin.value == "compas_desktop.plugins" for plugin in package.entry_points)
     assert package.metadata["Requires-Python"] == ">=3.12"
-    installed = package.locate_file("compas_viewer_prototype/__init__.py")
-    assert Path(compas_viewer_prototype.__file__).resolve() == Path(str(installed)).resolve()
-    assert Path(str(package.locate_file("compas_viewer_prototype/py.typed"))).is_file()
+    installed = package.locate_file("compas_desktop/__init__.py")
+    assert Path(compas_desktop.__file__).resolve() == Path(str(installed)).resolve()
+    assert Path(str(package.locate_file("compas_desktop/py.typed"))).is_file()
     assert icon_resource("focus").is_file()
     assert "void main" in shader_source("mesh.vert")
     assert "void main" in shader_source("mesh.frag")

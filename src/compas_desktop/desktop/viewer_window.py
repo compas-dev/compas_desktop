@@ -1,0 +1,356 @@
+"""Build a Qt window from registered contributions and a layout."""
+
+from functools import partial
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QSize
+from PySide6.QtCore import Qt
+from PySide6.QtCore import Signal
+from PySide6.QtCore import Slot
+from PySide6.QtGui import QAction
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QShortcut
+from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QDockWidget
+from PySide6.QtWidgets import QMainWindow
+from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QTabWidget
+from PySide6.QtWidgets import QToolBar
+from PySide6.QtWidgets import QWidget
+
+from ..extensions import ExtensionRegistry
+from ..extensions import Menu
+from ..extensions import Sidebar
+from ..extensions import WindowLayout
+from ..theme import Appearance
+from .icons import svg_icon
+from .theme import dock_separator_style
+from .theme import resolve_theme
+from .theme import sidebar_style
+from .theme import toolbar_style
+from .theme import window_palette
+
+if TYPE_CHECKING:
+    from importlib.resources.abc import Traversable
+
+    from ..config import WindowConfig
+    from ..viewer import Viewer
+    from .viewport import Viewport
+
+
+class ViewerWindow(QMainWindow):
+    """Host the viewport and contributions belonging to one Viewer.
+
+    Use `Viewer.window` to get the window created for the active document.
+
+    Parameters
+    ----------
+    viewport
+        The viewport for this operation.
+    title
+        The visible title.
+    config
+        The configuration supplied at construction.
+    appearance
+        The system, light, or dark appearance mode.
+
+    Examples
+    --------
+    >>> from compas.scene import Scene
+    >>> from compas_desktop import SceneDocument, Viewer
+    >>> viewer = Viewer(SceneDocument(Scene(context="ViewerPrototype")), extensions=[])
+    >>> isinstance(viewer.window, ViewerWindow)
+    True
+
+    """
+
+    scene_refreshed = Signal()
+    selection_changed = Signal()
+    item_selection_changed = Signal()
+    annotation_selection_changed = Signal()
+    viewport_selection_cleared = Signal()
+    isolation_changed = Signal()
+    render_mode_changed = Signal()
+
+    def __init__(self, viewport: "Viewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
+        """Host the viewport and allow Escape to clear measurements across the window.
+
+        Parameters
+        ----------
+        viewport
+            The viewport for this operation.
+        title
+            The visible title.
+        config
+            The initial window size.
+        appearance
+            The system, light, or dark appearance mode.
+
+        Examples
+        --------
+        >>> window = ViewerWindow(viewport, "Survey", WindowConfig(), "system")  # doctest: +SKIP
+
+        """
+        super().__init__()
+        self._viewport = viewport
+        self._appearance: Appearance = appearance
+        self._sidebars: dict[Sidebar, QDockWidget] = {}
+        self._toolbar: QToolBar | None = None
+        self._action_icons: list[tuple[QAction, Traversable]] = []
+        self.setCentralWidget(viewport)
+        clear_distance = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        clear_distance.setEnabled(False)
+        clear_distance.activated.connect(viewport.cancel_distance_measurement)
+        viewport.distance_measurement_changed.connect(lambda: clear_distance.setEnabled(viewport.is_measuring_distance))
+        self.setWindowTitle(title)
+        self.resize(config.width, config.height)
+        style_hints = QApplication.styleHints()
+        self._apply_theme(style_hints.colorScheme())
+        style_hints.colorSchemeChanged.connect(self._system_theme_changed)
+
+    @property
+    def appearance(self) -> Appearance:
+        """The selected system, light, or dark appearance.
+
+        Returns
+        -------
+        Appearance
+            The selected system, light, or dark appearance.
+
+        Examples
+        --------
+        >>> window.appearance  # doctest: +SKIP
+
+        """
+        return self._appearance
+
+    def set_appearance(self, appearance: Appearance) -> None:
+        """Apply the appearance to the window and viewport.
+
+        Parameters
+        ----------
+        appearance
+            The system, light, or dark appearance mode.
+
+        Examples
+        --------
+        >>> window.set_appearance("dark")  # doctest: +SKIP
+
+        """
+        self._appearance = appearance
+        self._apply_theme(QApplication.styleHints().colorScheme())
+
+    def has_sidebar(self, side: Sidebar) -> bool:
+        """Whether the layout provides a panel on this side.
+
+        Parameters
+        ----------
+        side
+            The left or right side of the viewport.
+
+        Returns
+        -------
+        bool
+            True when a panel is mounted on the given side.
+
+        Examples
+        --------
+        >>> has_scene_panel = window.has_sidebar("right")  # doctest: +SKIP
+
+        """
+        return side in self._sidebars
+
+    def toggle_sidebar(self, side: Sidebar) -> None:
+        """Toggle the panel assigned to this side by the layout.
+
+        Parameters
+        ----------
+        side
+            The left or right side of the viewport.
+
+        Examples
+        --------
+        >>> window.toggle_sidebar("right")  # doctest: +SKIP
+
+        """
+        if dock := self._sidebars.get(side):
+            dock.setVisible(dock.isHidden())
+
+    def build_layout(self, viewer: "Viewer", registry: ExtensionRegistry, layout: WindowLayout) -> None:
+        """Mount registered contributions and let the stock tabs title their dock.
+
+        Parameters
+        ----------
+        viewer
+            The Viewer that owns the active document and viewport.
+        registry
+            The registry for the current Viewer.
+        layout
+            The window layout that places registered contributions.
+
+        Examples
+        --------
+        >>> window.build_layout(viewer, registry, registry.resolve_layout())  # doctest: +SKIP
+
+        """
+        actions: dict[str, QAction] = {}
+        for key in layout.action_ids():
+            definition = registry.actions[key]
+            action = QAction(definition.title, self)
+            action.setCheckable(definition.checked is not None)
+            action.triggered.connect(partial(viewer.run_action, key))
+            if definition.shortcut:
+                action.setShortcut(QKeySequence(definition.shortcut, QKeySequence.SequenceFormat.PortableText))
+                action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+                self._viewport.addAction(action)
+            actions[key] = action
+            if definition.icon is not None:
+                self._action_icons.append((action, definition.icon))
+                action.setIconVisibleInMenu(True)
+        for definition in layout.menus:
+            self._populate_menu(self.menuBar().addMenu(definition.title), definition, actions)
+        if layout.toolbar:
+            toolbar = self.addToolBar("Tools")
+            toolbar.setObjectName("viewerTools")
+            toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            toolbar.setIconSize(QSize(20, 20))
+            for key in layout.toolbar:
+                toolbar.addAction(actions[key])
+            self._toolbar = toolbar
+        sidebars: tuple[tuple[Sidebar, str | None, Qt.DockWidgetArea], ...] = (
+            ("left", layout.left_panel, Qt.DockWidgetArea.LeftDockWidgetArea),
+            ("right", layout.right_panel, Qt.DockWidgetArea.RightDockWidgetArea),
+        )
+        for side, panel_id, area in sidebars:
+            if panel_id is not None:
+                panel = registry.panels[panel_id]
+                dock = QDockWidget(panel.title, self)
+                dock.setObjectName(panel_id)
+                widget = panel.create(viewer)
+                if panel_id == "viewer.scene":
+                    controls = QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+                    dock.setFeatures(dock.features() & ~controls)
+                    if isinstance(widget, QTabWidget):
+                        title = QWidget(dock)
+                        title.setFixedHeight(0)
+                        dock.setTitleBarWidget(title)
+                dock.setWidget(widget)
+                dock.setAllowedAreas(area)
+                self.addDockWidget(area, dock)
+                self._sidebars[side] = dock
+
+        def update_actions() -> None:
+            """Synchronize action availability and checkmarks with Viewer state.
+
+            Examples
+            --------
+            Refresh action state after mounting controls.
+
+            >>> update_actions()  # doctest: +SKIP
+
+            """
+            for key, action in actions.items():
+                definition = registry.actions[key]
+                if enabled := definition.enabled:
+                    action.setEnabled(enabled(viewer))
+                if checked := definition.checked:
+                    action.setChecked(checked(viewer))
+
+        for action in actions.values():
+            if action.isCheckable():
+                action.triggered.connect(update_actions)
+        self.scene_refreshed.connect(update_actions)
+        self.selection_changed.connect(update_actions)
+        self.item_selection_changed.connect(update_actions)
+        self.isolation_changed.connect(update_actions)
+        self.render_mode_changed.connect(update_actions)
+        self._viewport.distance_measurement_changed.connect(update_actions)
+        update_actions()
+
+        self._apply_theme(QApplication.styleHints().colorScheme())
+
+    def _populate_menu(self, menu: QMenu, definition: Menu, actions: dict[str, QAction]) -> None:
+        """Mount actions, dividers, and submenus in the specified order.
+
+        Parameters
+        ----------
+        menu
+            The Qt menu to populate.
+        definition
+            The menu definition to mount.
+        actions
+            Shared Qt actions indexed by registered ID.
+
+        Examples
+        --------
+        >>> window._populate_menu(menu, Menu("View", ("viewer.fit",)), actions)  # doctest: +SKIP
+
+        """
+        for item in definition.actions:
+            if item is None:
+                menu.addSeparator()
+            elif isinstance(item, Menu):
+                self._populate_menu(menu.addMenu(item.title), item, actions)
+            else:
+                menu.addAction(actions[item])
+
+    @Slot(Qt.ColorScheme)
+    def _system_theme_changed(self, scheme: Qt.ColorScheme) -> None:
+        """Refresh colors when the system theme changes and the window follows it.
+
+        Parameters
+        ----------
+        scheme
+            The system color scheme reported by Qt.
+
+        Examples
+        --------
+        >>> QApplication.styleHints().colorSchemeChanged.connect(window._system_theme_changed)  # doctest: +SKIP
+
+        """
+        if self._appearance == "system":
+            self._apply_theme(scheme)
+
+    def _apply_theme(self, scheme: Qt.ColorScheme) -> None:
+        """Apply the resolved theme to the window, toolbar, and viewport.
+
+        Parameters
+        ----------
+        scheme
+            The system color scheme reported by Qt.
+
+        Examples
+        --------
+        >>> window._apply_theme(QApplication.styleHints().colorScheme())  # doctest: +SKIP
+
+        """
+        theme = resolve_theme(self._appearance, scheme)
+        if self._sidebars:
+            self.setStyleSheet(dock_separator_style(theme))
+            for dock in self._sidebars.values():
+                dock.setStyleSheet(sidebar_style(theme))
+        if self._toolbar is not None:
+            self._toolbar.setStyleSheet(toolbar_style(theme))
+        self.setPalette(window_palette(theme))
+        self._viewport.set_theme(theme)
+        for action, source in self._action_icons:
+            action.setIcon(svg_icon(source, theme.text))
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Release viewport resources before Qt closes the window.
+
+        Parameters
+        ----------
+        event
+            The event supplied by Qt.
+
+        Examples
+        --------
+        Qt invokes closeEvent before destroying the viewport.
+
+        >>> window.close()  # doctest: +SKIP
+
+        """
+        self._viewport.release_renderer()
+        super().closeEvent(event)

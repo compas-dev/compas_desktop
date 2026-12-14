@@ -21,7 +21,7 @@ The Viewer builds controls and labels from the editable attribute names declared
 | `assets/` | Runtime resources packaged with Viewer, including the built-in GLSL shaders and action icons. |
 | `editor/` | Working document, reversible commands, undo and redo, and document change notifications. |
 | `persistence/` | File adapter for opening and saving working scene documents. |
-| `extensions/` | Public UI and rendering contributions, setup-time registry, and layout definitions. One registry and one layout per Viewer. |
+| `extensions/` | Public UI contributions, setup-time registry, and layout definitions. One UI registry and one layout per Viewer. |
 | `desktop/` | Qt window and viewport. The window turns action and panel definitions into Qt controls. The viewport translates input and owns the OpenGL context. |
 | `interaction/` | Camera state, projection, and navigation math. |
 | `rendering/` | Holds the scene presenter, scene-object renderer pairings, CPU drawing data, and the OpenGL backend. |
@@ -60,7 +60,7 @@ The current application design scope is the Viewer prototype. Rhino, browsers, a
 
 Core owns the hierarchy, item bindings, placement, visibility, component sets, colors, opacity, and other authored settings. A context reads those values from the scene objects. Controls that edit authored settings write back to Core. Cameras, selection, theme, generated buffers, and native object handles belong to the displaying context.
 
-A **scene renderer** translates a bound Core Scene into the target's representation. Contexts can implement that role with functions or a class and dispatch by stable Core scene-object type. The caller chooses the context and target at runtime. Core's context-keyed `draw` and `clear` operations can serve as entry points to that implementation. The renderer uses the target's capabilities to represent the authored settings while preserving those settings in Core.
+A **scene renderer** translates a bound Core Scene into the target's representation. Contexts can implement that role with functions or a class and dispatch by stable Core scene-object type. The caller chooses the context and target at runtime. Desktop and other contexts publish `draw` and `clear` handlers through Core’s scene operation registry. The renderer uses the target's capabilities to represent the authored settings while preserving those settings in Core.
 
 A **scene presenter** is useful when a host keeps a live view synchronized with changes. In the prototype, `ScenePresenter` keeps the drawing current, `SceneRenderer` converts the scene to drawing data, and the Qt viewport and `OpenGLRenderer` own GPU upload, drawing, and cleanup. A context that draws on request can carry out the whole operation in its renderer.
 
@@ -76,7 +76,9 @@ Use those examples when reviewing Core decisions about which settings belong to 
 
 Core pairs `Mesh`, `Point`, `Line`, `Arc`, `Circle`, `Ellipse`, `Parabola`, `Hyperbola`, `Polyline`, and `Polygon` with their own scene-object types. The Viewer registers a drawing function for each type. The mesh renderer combines channel visibility with the selected Core keys. The point renderer uses the point’s authored marker size. Lines and polylines use their original segments. Conic strokes use samples from their Core `to_polyline()` methods. Parabola and Hyperbola pass the occurrence's finite display parameters to that conversion. Arc, Parabola, and Hyperbola can display endpoint markers. Circle and Ellipse share a renderer for the stroke and optional center marker. The polygon renderer uses Core triangulation for the fill and original boundary segments for the perimeter and Wireframe. Drawing batches retain the owning scene-object GUID.
 
-An extension can register its own pairing in `register(registry)` with `registry.scene_renderer.register(WallObject, WallRenderer.draw)`. Each Viewer has its own registrations. Duplicate registrations for the same type raise an error. A per-object renderer returns an `ObjectDrawing` with face triangles and optional component batches. The rows contain three world coordinates and three RGB values. `SceneRenderer` retains each drawing’s owning scene-object GUID for picking, highlighting, and fitting.
+A package with Desktop drawing handlers publishes a registration module in the `compas.plugins` entry-point group. Its `@plugin(category="factories")` implementation of `register_scene_operations()` calls `register_scene_operation("ViewerPrototype", WallObject, "draw", draw_wall)`. Core resolves the exact scene-object class first, then its base classes. Each context, type, and operation key can have one implementation.
+
+A Desktop drawing handler accepts the owning Scene, scene object, and an optional runtime. The Scene can be `None` when Desktop checks a detached object before inserting it. Return a list containing one `ObjectDrawing` with face triangles and optional component batches. `SceneRenderer` gathers these drawings for the viewport and retains the owning scene-object GUIDs for picking, highlighting, and fitting. `scene.draw(context="ViewerPrototype")` calls the same handlers and returns the CPU drawings for scripts. Desktop owns the viewport’s GPU resources.
 
 `PolygonalSurfaceObject` shares the vertex, edge, and face settings of `MeshObject`. Both use the same renderer through their source vertex and face lookups. Rendering triangulates the visible faces for shading and picking. Wireframe uses the original face loops, and scene storage keeps the bound `PolygonalSurface` and its indexed polygons.
 
@@ -109,6 +111,9 @@ The Scene menu uses the same export operation as Python. `persistence/scene_expo
 Name a module after its primary class in snake_case, such as `scene_presenter.py` and `scene_renderer.py`. Use a responsibility name for grouped definitions, such as `config.py` and `contributions.py`. Keep each package's public exports explicit in `__init__.py`.
 
 ## Viewport guides, theme, and selection
+
+The Core Scene owns annotation entries, their item bindings, and named annotation group records. Groups reference entry GUIDs and combine group visibility with each member’s visibility. Desktop projects visible text, arrows, and resolved dimensions into a Qt overlay. The overlay uses its painted regions for viewport selection and the shared filled arrowhead glyph for arrows and dimensions. The annotation inspector sends edits through the same document history as Object Settings. Coordinate and layout resolution use the working Scene, so a change to an associative anchor is reflected in the viewport and the Annotations panel. Annotation-only edits refresh the overlay and sidebar through `DocumentEditor` without rebuilding or uploading the spatial drawing.
+
 
 `rendering/viewport_helpers.py` prepares the XY grid and axes independently of scene drawings. `desktop/viewport.py` controls visibility and gives the guide vertices to OpenGL alongside the scene geometry. Guides are transient. The visible grid supplies distance snap points. Document storage, fitting, and object selection use the scene. The default world grid is spaced at one scene unit and extends ten intervals in each X and Y direction. The camera calculates its depth clip planes from the bounds of the current drawing and visible guides. Zoom Extents frames only the scene drawing. Guide lines depth-test against the scene and draw the axes after the regular grid so grid intersections do not interrupt the axes.
 

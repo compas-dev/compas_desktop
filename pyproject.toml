@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "compas-viewer-prototype"
+name = "compas-desktop"
 version = "0.1.0"
 description = "A small extensible desktop viewer for COMPAS scenes"
 readme = "README.md"
@@ -16,16 +16,19 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "compas @ git+https://github.com/compas-dev/compas.git@98c94908f1366878be84c1c091cdb750972d54e3",
+    "compas @ git+https://github.com/compas-dev/compas.git@initiative/scene-viewer-prototype",
     "numpy",
     "PyOpenGL",
     "PySide6",
     "scipy",
 ]
 
+[project.entry-points."compas.plugins"]
+compas_desktop = "compas_desktop.plugins"
+
 [project.urls]
-Repository = "https://github.com/tomvanmele/compas_viewer_prototype"
-Issues = "https://github.com/tomvanmele/compas_viewer_prototype/issues"
+Repository = "https://github.com/compas-dev/compas_desktop"
+Issues = "https://github.com/compas-dev/compas_desktop/issues"
 
 [dependency-groups]
 dev = ["pyright>=1.1.414", "pytest>=8", "ruff>=0.14", "twine>=6"]
@@ -66,8 +69,8 @@ docstring-code-line-length = "dynamic"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"compas_viewer_prototype" = ["py.typed"]
-"compas_viewer_prototype.assets" = [
+"compas_desktop" = ["py.typed"]
+"compas_desktop.assets" = [
     "shaders/*.vert",
     "shaders/*.frag",
     "shaders/*.geom",

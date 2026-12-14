@@ -9,14 +9,14 @@ from compas.geometry import Scale
 from compas.geometry import Translation
 from compas.scene import PointObject
 from compas.scene import Scene
-from compas_viewer_prototype.editor import DeleteObjects
-from compas_viewer_prototype.editor import DocumentChange
-from compas_viewer_prototype.editor import DocumentEditor
-from compas_viewer_prototype.editor import InsertObjects
-from compas_viewer_prototype.editor import MoveObjects
-from compas_viewer_prototype.editor import RenameObject
-from compas_viewer_prototype.editor import SceneDocument
-from compas_viewer_prototype.editor import SetObjectAttribute
+from compas_desktop.editor import DeleteObjects
+from compas_desktop.editor import DocumentChange
+from compas_desktop.editor import DocumentEditor
+from compas_desktop.editor import InsertObjects
+from compas_desktop.editor import MoveObjects
+from compas_desktop.editor import RenameObject
+from compas_desktop.editor import SceneDocument
+from compas_desktop.editor import SetObjectAttribute
 
 
 def test_rename_is_undoable_and_publishes_only_committed_changes():

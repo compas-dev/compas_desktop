@@ -21,8 +21,8 @@ from compas.geometry import PolygonalSurface
 from compas.geometry import Polyline
 from compas.geometry import Vector
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
 
 scene = Scene()
 

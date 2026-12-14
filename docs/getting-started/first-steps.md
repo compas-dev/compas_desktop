@@ -3,15 +3,15 @@
 From the Viewer checkout, start the standard profile or pass a scene file to open it at launch.
 
 ```sh
-uv run python -m compas_viewer_prototype
-uv run python -m compas_viewer_prototype path/to/model.compasscene
+uv run python -m compas_desktop
+uv run python -m compas_desktop path/to/model.compasscene
 ```
 
-Use `uv run python -m compas_viewer_prototype --bare` for a viewport without the standard menus and sidebar.
+Use `uv run python -m compas_desktop --bare` for a viewport without the standard menus and sidebar.
 
 ## Run from Python
 
-The [first scene example](../examples/first-scene.md) creates two placements of one analytic box. It wraps the Core scene in a [SceneDocument][compas_viewer_prototype.SceneDocument] and opens it with a [Viewer][compas_viewer_prototype.Viewer].
+The [first scene example](../examples/first-scene.md) creates two placements of one analytic box. It wraps the Core scene in a [SceneDocument][compas_desktop.SceneDocument] and opens it with a [Viewer][compas_desktop.Viewer].
 
 ```sh
 uv run python docs/examples/first_scene.py
@@ -51,11 +51,11 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
 | Data | Export, Export Selected, Import, and geometry creation. |
 | Scene | Export, Export Selected, Add Group, and Add Object. |
-| Analysis | Measure Distance, Measure Area, and Measure Volume. |
+| Analysis | Measure Distance, Add Fixed Distance Dimension, Measure Area, and Measure Volume. |
 
 ## Views and display modes
 
-Focus Selected frames the visible selected geometry. Isolate Selected displays and frames just that geometry, including visible descendants of selected groups. End Isolation restores and fits the full visible scene. Isolation is a temporary view setting. Hide Selected and Show All edit the document and can be undone. Show All also ends active isolation and fits the whole scene. The right sidebar contains **Scene**, **Data**, and an **Annotations** placeholder. The left toggle is enabled in layouts that place a panel on the left.
+Focus Selected frames the visible selected geometry. Isolate Selected displays and frames just that geometry, including visible descendants of selected groups. End Isolation restores and fits the full visible scene. Isolation is a temporary view setting. Hide Selected and Show All edit the document and can be undone. Show All also ends active isolation and fits the whole scene. The right sidebar contains **Scene**, **Data**, and an **Annotations** tab. The left toggle is enabled in layouts that place a panel on the left.
 
 The flat **View** menu uses dividers between sections. **Lit** applies directional lighting to face colors and is the default. **Flat Color** uses the authored colors without lighting. **Wireframe** draws the original edges of visible mesh faces and keeps visible lines and markers pickable. **Ghosted** displays scene faces, strokes, and markers at 50% opacity. Change the mode from Python with `viewer.set_render_mode(RenderMode.GHOSTED)` or set `ViewportConfig(initial_render_mode=RenderMode.GHOSTED)` at startup.
 

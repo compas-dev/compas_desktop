@@ -49,20 +49,21 @@ from compas.scene import CurveObject
 from compas.scene import MeshObject
 from compas.scene import Scene
 from compas.scene import ShapeObject
-from compas_viewer_prototype import GridSettings
-from compas_viewer_prototype import ViewportConfig
-from compas_viewer_prototype.__main__ import _example_document
-from compas_viewer_prototype.editor import DocumentChange
-from compas_viewer_prototype.editor import SceneDocument
-from compas_viewer_prototype.interaction import Camera
-from compas_viewer_prototype.interaction import View
-from compas_viewer_prototype.rendering import MeshRenderer
-from compas_viewer_prototype.rendering import ObjectDrawing
-from compas_viewer_prototype.rendering import Primitive
-from compas_viewer_prototype.rendering import ScenePresenter
-from compas_viewer_prototype.rendering import SceneRenderer
-from compas_viewer_prototype.rendering.viewport_helpers import grid_vertices
-from compas_viewer_prototype.theme import LIGHT_THEME
+from compas.scene import register_scene_operation
+from compas_desktop import GridSettings
+from compas_desktop import ViewportConfig
+from compas_desktop.__main__ import _example_document
+from compas_desktop.editor import DocumentChange
+from compas_desktop.editor import SceneDocument
+from compas_desktop.interaction import Camera
+from compas_desktop.interaction import View
+from compas_desktop.rendering import MeshRenderer
+from compas_desktop.rendering import ObjectDrawing
+from compas_desktop.rendering import Primitive
+from compas_desktop.rendering import ScenePresenter
+from compas_desktop.rendering import SceneRenderer
+from compas_desktop.rendering.viewport_helpers import grid_vertices
+from compas_desktop.theme import LIGHT_THEME
 from docs.examples.masonry_viewer import wall
 
 
@@ -218,7 +219,7 @@ def test_zoom_out_keeps_the_full_world_grid_in_the_clip_volume(view, size, zoom_
     assert np.max(np.abs(clip[:, :3] / clip[:, 3:])) < 1
 
 
-def test_dispatch_prefers_specific_registration_and_keeps_it_local():
+def test_desktop_and_core_resolve_the_same_registered_handler():
     class WallObject(MeshObject):
         pass
 
@@ -228,20 +229,29 @@ def test_dispatch_prefers_specific_registration_and_keeps_it_local():
     scene.add_object(wall)
     fallback = SceneRenderer().draw(scene).vertices
 
-    def draw_wall(target: WallObject):
+    def draw_wall(owner, target: WallObject, runtime):
+        assert owner is scene
         assert target is wall
         drawing = MeshRenderer.draw(target)
         drawing.faces[:, 3:] = [0, 1, 0]
-        return ObjectDrawing(drawing.faces, drawing.components)
+        return [ObjectDrawing(drawing.faces, drawing.components)]
 
+    assert not np.all(fallback[:, 3:] == [0, 1, 0])
+    register_scene_operation("ViewerPrototype", WallObject, "draw", draw_wall)
+    expected = np.broadcast_to([0, 1, 0], (36, 3))
     renderer = SceneRenderer()
-    renderer.register(WallObject, draw_wall)
-    np.testing.assert_allclose(renderer.draw(scene).vertices[:, 3:], np.broadcast_to([0, 1, 0], (36, 3)))
-    np.testing.assert_allclose(SceneRenderer().draw(scene).vertices, fallback)
+    assert renderer.supports(WallObject)
+    np.testing.assert_allclose(renderer.draw(scene).vertices[:, 3:], expected)
+    np.testing.assert_allclose(SceneRenderer().draw(scene).vertices[:, 3:], expected)
     assert not renderer.draw(scene, wireframe=True).components
+    (drawing,) = scene.draw()
+    assert isinstance(drawing, ObjectDrawing)
+    np.testing.assert_allclose(drawing.faces[:, 3:], expected)
+    scene.clear(clear_scene=False)
+    assert scene.objects == [wall]
 
-    with pytest.raises(ValueError, match="Renderer already registered for WallObject"):
-        renderer.register(WallObject, draw_wall)
+    with pytest.raises(ValueError, match="already registered"):
+        register_scene_operation("ViewerPrototype", WallObject, "draw", lambda scene, target, runtime: [])
 
 
 @pytest.mark.parametrize("example", ["bundled", "masonry"])

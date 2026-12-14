@@ -3,11 +3,11 @@
 from compas.colors import ColorDict
 from compas.datastructures import Graph
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import View
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype import ViewerConfig
-from compas_viewer_prototype import ViewportConfig
+from compas_desktop import SceneDocument
+from compas_desktop import View
+from compas_desktop import Viewer
+from compas_desktop import ViewerConfig
+from compas_desktop import ViewportConfig
 
 graph = Graph(default_node_attributes={"enabled": True})
 graph.add_node("inlet", x=-2.4, y=0, role="Supply", capacity=18.5, tags=["water", "north"])

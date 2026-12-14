@@ -15,7 +15,7 @@ uv run --group docs mkdocs build --strict
 uv run --group docs mkdocs serve
 ```
 
-The documentation uses Markdown and MkDocs Material. The reference pages use mkdocstrings to render public API docstrings. Follow the repository's [docstring and API guidelines](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/AGENTS.md#python-and-documentation). Include working examples in NumPy-style docstrings and update the navigation in `mkdocs.yml` when adding or moving pages. Include runnable scripts from `docs/examples/` using MkDocs snippets.
+The documentation uses Markdown and MkDocs Material. The reference pages use mkdocstrings to render public API docstrings. Follow the repository's [docstring and API guidelines](https://github.com/compas-dev/compas_desktop/blob/main/AGENTS.md#python-and-documentation). Include working examples in NumPy-style docstrings and update the navigation in `mkdocs.yml` when adding or moving pages. Include runnable scripts from `docs/examples/` using MkDocs snippets.
 
 ## Check code and examples
 
@@ -42,6 +42,6 @@ uv run twine check --strict dist/*.whl dist/*.tar.gz
 
 The quality jobs use the Python and desktop matrix in `.github/workflows/build.yml`. The distribution job builds a wheel and source archive, validates their structure with `compas-actions/package`, and installs each artifact in its own environment with the locked runtime dependencies. It checks that the installed package includes its Qt resources and typing marker, and that an external consumer can import and type-check it.
 
-`.github/workflows/docs.yml` runs the strict MkDocs build through `compas-actions/docs`. Both workflows use the same immutable `compas-actions` v2 candidate revision and provision Linux EGL and OpenGL explicitly.
+`.github/workflows/docs.yml` runs the strict MkDocs build through `compas-actions/docs`. Both workflows use the published `compas-actions` v2 tag, install from `uv.lock`, and provision Linux EGL and OpenGL explicitly.
 
-Dependabot tracks dependency and action updates. To update the Core pin, edit its commit in `pyproject.toml`, run `uv lock`, and verify the Viewer against that revision.
+Dependabot tracks dependency and action updates. To advance the locked Core initiative revision, run `uv lock --upgrade-package compas`, sync the environment with `uv sync --locked --group docs`, and verify the Viewer against that revision.

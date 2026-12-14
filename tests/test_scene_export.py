@@ -11,9 +11,9 @@ from compas.geometry import Line
 from compas.geometry import Point
 from compas.geometry import Translation
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype.persistence import export_scene
-from compas_viewer_prototype.persistence import load_scene_json
+from compas_desktop import SceneDocument
+from compas_desktop.persistence import export_scene
+from compas_desktop.persistence import load_scene_json
 
 
 def test_json_export_preserves_bound_items_and_standalone_selection(tmp_path):

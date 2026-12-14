@@ -6,15 +6,15 @@ from compas.colors import Color
 from compas.geometry import Box
 from compas.geometry import Translation
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import View
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype.assets import icon_resource
-from compas_viewer_prototype.extensions import Action
-from compas_viewer_prototype.extensions import ExtensionRegistry
-from compas_viewer_prototype.extensions import Panel
-from compas_viewer_prototype.extensions import WindowLayout
-from compas_viewer_prototype.standard import register_view_actions
+from compas_desktop import SceneDocument
+from compas_desktop import View
+from compas_desktop import Viewer
+from compas_desktop.assets import icon_resource
+from compas_desktop.extensions import Action
+from compas_desktop.extensions import ExtensionRegistry
+from compas_desktop.extensions import Panel
+from compas_desktop.extensions import WindowLayout
+from compas_desktop.standard import register_view_actions
 
 
 def inspect_elevation(viewer: Viewer) -> None:

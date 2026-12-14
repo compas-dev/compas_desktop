@@ -1,0 +1,1262 @@
+"""Public Viewer facade and assembly point."""
+
+from collections.abc import Iterable
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from compas.data import json_dump
+from compas.scene import DimensionStyle
+from compas.scene import DistanceDimension
+from compas.scene import PointAnchor
+from compas.scene import Scene
+from compas.scene import SceneAnnotation
+from compas.scene.context import get_sceneobject_cls
+from compas.scene.exceptions import SceneObjectNotRegisteredError
+
+from .config import GridSettings
+from .config import RenderMode
+from .config import ViewerConfig
+from .editor import DocumentChange
+from .editor import DocumentEditor
+from .editor import DocumentStore
+from .editor import InsertData
+from .editor import InsertObjects
+from .editor import SceneDocument
+from .editor.annotation_commands import AddAnnotation
+from .extensions import ExtensionRegistry
+from .extensions import Sidebar
+from .extensions import ViewerExtension
+from .interaction import View
+from .persistence import SceneFileStore
+from .persistence import export_scene
+from .rendering import ScenePresenter
+from .rendering import SceneRenderer
+from .theme import Appearance
+from .theme import Theme
+from .theme import ViewportColors
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import SignalInstance
+    from PySide6.QtWidgets import QMainWindow
+
+    from compas.data import Data
+    from compas.scene import SceneObject
+
+    from .interaction import CameraSettings
+    from .rendering.snap_query import WorldPoint
+
+
+class Viewer:
+    """Display a scene document using the standard UI or a set of supplied extensions.
+
+    Omit extensions for the standard UI. Pass an empty iterable for the bare
+    viewport. An explicit list supplies the contributions for this instance.
+
+    Call `show()` from a desktop Python session. The method examples use the
+    `viewer` instance created below and the objects in its working scene.
+
+    Parameters
+    ----------
+    document
+        The working scene document.
+    config
+        Optional window and viewport startup settings.
+    store
+        The document storage implementation, or the default archive store when omitted.
+    document_path
+        The path of the file backing the working document, if any.
+    extensions
+        The extensions supplying actions, panels, and layout, or the stock UI when omitted.
+
+    Examples
+    --------
+    >>> from compas.geometry import Box
+    >>> scene = Scene(context="ViewerPrototype")
+    >>> _ = scene.add(Box(1, 1, 1).to_polygonal_surface().to_mesh())
+    >>> viewer = Viewer(SceneDocument(scene))
+    >>> viewer.set_view(View.TOP)
+    >>> viewer.show()  # doctest: +SKIP
+
+    """
+
+    def __init__(
+        self,
+        document: SceneDocument,
+        *,
+        config: ViewerConfig | None = None,
+        store: DocumentStore | None = None,
+        document_path: Path | None = None,
+        extensions: Iterable[ViewerExtension] | None = None,
+    ) -> None:
+        """Assemble the document editor, viewport, and configured window.
+
+        Parameters
+        ----------
+        document
+            The working scene document.
+        config
+            Optional window and viewport startup settings.
+        store
+            The document storage implementation, or the default archive store when omitted.
+        document_path
+            The path of the file backing the working document, if any.
+        extensions
+            The extensions supplying actions, panels, and layout, or the stock UI when omitted.
+
+        Examples
+        --------
+        Construct a Viewer for an existing scene document in a desktop session.
+
+        >>> viewer = Viewer(document, config=ViewerConfig(appearance="light"))  # doctest: +SKIP
+
+        """
+        self.config = config if config is not None else ViewerConfig()
+        self.store = store if store is not None else SceneFileStore()
+        if extensions is None:
+            from .standard import DefaultViewerUI
+
+            extensions = (DefaultViewerUI(),)
+        registry = ExtensionRegistry()
+        for extension in extensions:
+            extension.register(registry)
+        layout = registry.resolve_layout()
+        self.editor = DocumentEditor(document)
+        self._document_path = document_path
+        self._selected_object_guids: tuple[UUID, ...] = ()
+        self._selected_item_guids: tuple[UUID, ...] = ()
+        self._selected_annotation_guids: tuple[UUID, ...] = ()
+        self._scene_renderer = SceneRenderer()
+        self._presenter = ScenePresenter(document, self._scene_renderer, wireframe=self.config.viewport.initial_render_mode is RenderMode.WIREFRAME)
+
+        from PySide6.QtGui import QSurfaceFormat
+        from PySide6.QtWidgets import QApplication
+
+        from .desktop.viewer_window import ViewerWindow
+        from .desktop.viewport import Viewport
+        from .desktop.viewport import surface_format
+
+        app = QApplication.instance()
+        if app is None:
+            QSurfaceFormat.setDefaultFormat(surface_format(self.config.viewport.samples))
+            app = QApplication([])
+        if not isinstance(app, QApplication):
+            raise TypeError("Viewer needs a Qt GUI application.")
+        self._app = app
+        self._viewport = Viewport(self._presenter.drawing, self.config.viewport)
+        self._viewport.set_annotations(self.scene)
+        if self.scene.annotations:
+            self._viewport.fit_scene()
+        self._viewport.object_picked.connect(self._pick_object)
+        self._viewport.objects_picked.connect(self._pick_objects)
+        self._viewport.annotation_picked.connect(self._pick_annotation)
+        self._viewport.focus_selected_requested.connect(self.focus_selected)
+        self._actions = dict(registry.actions)
+        self._window = ViewerWindow(self._viewport, layout.title, self.config.window, self.config.appearance)
+        self._unsubscribe_editor = self.editor.subscribe(self._document_changed)
+        self._window.build_layout(self, registry, layout)
+
+    @property
+    def window(self) -> "QMainWindow":
+        """The main window, suitable as the parent for extension dialogs.
+
+        Returns
+        -------
+        QMainWindow
+            The main window, suitable as the parent for extension dialogs.
+
+        Examples
+        --------
+        >>> viewer.window  # doctest: +SKIP
+
+        """
+        return self._window
+
+    @property
+    def scene(self) -> Scene:
+        """The Core scene in the active document.
+
+        Returns
+        -------
+        Scene
+            The Core scene in the active document.
+
+        Examples
+        --------
+        >>> viewer.scene  # doctest: +SKIP
+
+        """
+        return self.editor.document.scene
+
+    @property
+    def document_path(self) -> Path | None:
+        """The file backing the current document, if it has been opened or saved.
+
+        Returns
+        -------
+        Path | None
+            The file backing the current document, if it has been opened or saved.
+
+        Examples
+        --------
+        >>> viewer.document_path  # doctest: +SKIP
+
+        """
+        return self._document_path
+
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Whether a working document has edits or content that has never been saved.
+
+        Returns
+        -------
+        bool
+            Whether a working document has edits or content that has never been saved.
+
+        Examples
+        --------
+        >>> viewer.has_unsaved_changes  # doctest: +SKIP
+
+        """
+        scene = self.scene
+        return self.editor.is_modified or (self.document_path is None and bool(scene.objects or scene.annotations or getattr(scene, "annotation_groups", ())))
+
+    @property
+    def render_mode(self) -> RenderMode:
+        """Return the active viewport rendering mode.
+
+        Returns
+        -------
+        RenderMode
+            The current Wireframe, Flat Color, Lit, or Ghosted setting.
+
+        Examples
+        --------
+        >>> mode = viewer.render_mode  # doctest: +SKIP
+
+        """
+        return self._viewport.render_mode
+
+    @property
+    def view(self) -> View:
+        """The camera's current view preset.
+
+        Returns
+        -------
+        View
+            The camera's current view preset.
+
+        Examples
+        --------
+        >>> viewer.view  # doctest: +SKIP
+
+        """
+        return self._viewport.view
+
+    @property
+    def field_of_view(self) -> float:
+        """The camera's perspective field of view in degrees.
+
+        Returns
+        -------
+        float
+            The camera's perspective field of view in degrees.
+
+        Examples
+        --------
+        >>> viewer.field_of_view  # doctest: +SKIP
+
+        """
+        return self._viewport.field_of_view
+
+    @property
+    def camera_settings(self) -> "CameraSettings":
+        """The current settings for this viewer's camera.
+
+        Returns
+        -------
+        CameraSettings
+            The current settings for this viewer's camera.
+
+        Examples
+        --------
+        >>> viewer.camera_settings  # doctest: +SKIP
+
+        """
+        return self._viewport.camera_settings
+
+    @property
+    def grid_settings(self) -> GridSettings:
+        """The current world grid settings.
+
+        Returns
+        -------
+        GridSettings
+            The current world grid settings.
+
+        Examples
+        --------
+        >>> viewer.grid_settings  # doctest: +SKIP
+
+        """
+        return self._viewport.grid_settings
+
+    @property
+    def appearance(self) -> Appearance:
+        """The appearance mode used for the window and default viewport colors.
+
+        Returns
+        -------
+        Appearance
+            The appearance mode used for the window and default viewport colors.
+
+        Examples
+        --------
+        >>> viewer.appearance  # doctest: +SKIP
+
+        """
+        return self._window.appearance
+
+    @property
+    def viewport_colors(self) -> ViewportColors:
+        """The color overrides for this viewport.
+
+        Returns
+        -------
+        ViewportColors
+            The color overrides for this viewport.
+
+        Examples
+        --------
+        >>> viewer.viewport_colors  # doctest: +SKIP
+
+        """
+        return self._viewport.colors
+
+    @property
+    def viewport_base_theme(self) -> Theme:
+        """The palette used as the default for viewport colors.
+
+        Returns
+        -------
+        Theme
+            The palette used as the default for viewport colors.
+
+        Examples
+        --------
+        >>> viewer.viewport_base_theme  # doctest: +SKIP
+
+        """
+        return self._viewport.base_theme
+
+    @property
+    def scene_refreshed(self) -> "SignalInstance":
+        """Signal emitted after Viewer has applied a document change.
+
+        Returns
+        -------
+        SignalInstance
+            Signal emitted after Viewer has applied a document change.
+
+        Examples
+        --------
+        >>> viewer.scene_refreshed  # doctest: +SKIP
+
+        """
+        return self._window.scene_refreshed
+
+    @property
+    def selection_changed(self) -> "SignalInstance":
+        """Signal emitted when the selected scene-object GUIDs change.
+
+        Returns
+        -------
+        SignalInstance
+            Signal emitted when the selected scene-object GUIDs change.
+
+        Examples
+        --------
+        >>> viewer.selection_changed  # doctest: +SKIP
+
+        """
+        return self._window.selection_changed
+
+    @property
+    def item_selection_changed(self) -> "SignalInstance":
+        """Signal emitted when the selected document items change.
+
+        Returns
+        -------
+        SignalInstance
+            The data selection notification.
+
+        Examples
+        --------
+        >>> viewer.item_selection_changed.connect(update_items)  # doctest: +SKIP
+
+        """
+        return self._window.item_selection_changed
+
+    @property
+    def selected_item_guids(self) -> tuple[UUID, ...]:
+        """Return the selected data GUIDs, including any unplaced items.
+
+        Returns
+        -------
+        tuple[UUID, ...]
+            The item identifiers in selection order.
+
+        Examples
+        --------
+        >>> viewer.selected_item_guids  # doctest: +SKIP
+
+        """
+        return self._selected_item_guids
+
+    @property
+    def annotation_selection_changed(self) -> "SignalInstance":
+        """Notify listeners when selected annotation entries or groups change.
+
+        Returns
+        -------
+        SignalInstance
+            The annotation selection notification.
+
+        Examples
+        --------
+        >>> viewer.annotation_selection_changed.connect(refresh_annotations)  # doctest: +SKIP
+
+        """
+        return self._window.annotation_selection_changed
+
+    @property
+    def selected_annotation_guids(self) -> tuple[UUID, ...]:
+        """Return the selected annotation entry and group identifiers.
+
+        Returns
+        -------
+        tuple[UUID, ...]
+            The entry and group GUIDs in selection order.
+
+        Examples
+        --------
+        >>> viewer.selected_annotation_guids  # doctest: +SKIP
+
+        """
+        return self._selected_annotation_guids
+
+    @property
+    def viewport_selection_cleared(self) -> "SignalInstance":
+        """Signal emitted when an empty viewport pick replaces the selection.
+
+        Returns
+        -------
+        SignalInstance
+            Signal emitted even when the scene selection was already empty.
+
+        Examples
+        --------
+        >>> viewer.viewport_selection_cleared  # doctest: +SKIP
+
+        """
+        return self._window.viewport_selection_cleared
+
+    @property
+    def selected_object_guids(self) -> tuple[UUID, ...]:
+        """The selected scene-object GUIDs in selection order.
+
+        Returns
+        -------
+        tuple[UUID, ...]
+            The selected scene-object GUIDs in selection order.
+
+        Examples
+        --------
+        >>> viewer.selected_object_guids  # doctest: +SKIP
+
+        """
+        return self._selected_object_guids
+
+    @property
+    def selected_object_guid(self) -> UUID | None:
+        """The first selected scene-object GUID, if any.
+
+        Returns
+        -------
+        UUID | None
+            The first selected scene-object GUID, if any.
+
+        Examples
+        --------
+        >>> viewer.selected_object_guid  # doctest: +SKIP
+
+        """
+        return self._selected_object_guids[0] if self._selected_object_guids else None
+
+    @property
+    def is_isolated(self) -> bool:
+        """Whether the viewport is showing an isolated selection.
+
+        Returns
+        -------
+        bool
+            Whether the viewport is showing an isolated selection.
+
+        Examples
+        --------
+        >>> viewer.is_isolated  # doctest: +SKIP
+
+        """
+        return self._presenter.is_isolated
+
+    def select_object(self, guid: UUID | None) -> None:
+        """Select one object or clear the selection.
+
+        Parameters
+        ----------
+        guid
+            The scene occurrence identifier, or None to clear the selection.
+
+        Examples
+        --------
+        Select an occurrence already present in the working scene.
+
+        >>> viewer.select_object(occurrence.guid)  # doctest: +SKIP
+
+        """
+        self.select_objects((guid,) if guid is not None else ())
+
+    def select_objects(self, guids: Iterable[UUID]) -> None:
+        """Set the selected objects, preserving the supplied order.
+
+        Parameters
+        ----------
+        guids
+            The scene occurrence identifiers.
+
+        Examples
+        --------
+        Select two occurrences from the working scene.
+
+        >>> viewer.select_objects((base.guid, cover.guid))  # doctest: +SKIP
+
+        """
+        selection = tuple(dict.fromkeys(guids))
+        highlights = self._presenter.highlighted_objects(selection)
+        self._viewport.set_selected(highlights)
+        if selection != self._selected_object_guids:
+            self._selected_object_guids = selection
+            self.selection_changed.emit()
+
+    def select_annotations(self, guids: Iterable[UUID]) -> None:
+        """Select annotation rows and highlight their visible entries.
+
+        Parameters
+        ----------
+        guids
+            Entry and group GUIDs from the working scene. A group selects its
+            members for highlighting. Unknown GUIDs are ignored.
+
+        Examples
+        --------
+        >>> viewer.select_annotations((dimension.guid,))  # doctest: +SKIP
+
+        """
+        scene = self.scene
+        entries = {entry.guid for entry in scene.annotations}
+        groups = {group.guid: group.members for group in getattr(scene, "annotation_groups", ())}
+        selection = tuple(guid for guid in dict.fromkeys(guids) if guid in entries or guid in groups)
+        highlights = frozenset(member for guid in selection for member in groups.get(guid, (guid,)))
+        self._viewport.set_selected_annotations(highlights)
+        if selection != self._selected_annotation_guids:
+            self._selected_annotation_guids = selection
+            self.annotation_selection_changed.emit()
+
+    def toggle_grid(self) -> None:
+        """Show or hide the viewport grid and axes.
+
+        Examples
+        --------
+        >>> viewer.toggle_grid()  # doctest: +SKIP
+
+        """
+        self._viewport.toggle_grid()
+
+    def select_items(self, guids: Iterable[UUID]) -> None:
+        """Select document data and highlight the scene objects that use it.
+
+        Parameters
+        ----------
+        guids
+            Item identifiers from the working document. Ignore missing identifiers.
+
+        Examples
+        --------
+        >>> viewer.select_items((point.guid,))  # doctest: +SKIP
+
+        """
+        self._set_item_selection(guids)
+        selected = set(self._selected_item_guids)
+        self.select_objects(obj.guid for obj in self.scene.objects if obj.item_guid in selected)
+
+    def _set_item_selection(self, guids: Iterable[UUID]) -> None:
+        """Update the data selection without changing the scene selection.
+
+        Parameters
+        ----------
+        guids
+            Item identifiers to retain if they are still in the document.
+
+        Examples
+        --------
+        >>> viewer._set_item_selection(())  # doctest: +SKIP
+
+        """
+        store = self.editor.document.item_store
+        selection = tuple(guid for guid in dict.fromkeys(guids) if guid in store)
+        if selection != self._selected_item_guids:
+            self._selected_item_guids = selection
+            self.item_selection_changed.emit()
+
+    def new_document(self) -> None:
+        """Replace the working document with an empty scene and clear the edit history.
+
+        Examples
+        --------
+        >>> viewer.new_document()  # doctest: +SKIP
+
+        """
+        self._replace_document(SceneDocument(Scene(context=self.scene.context)), None)
+
+    def open_document(self, path: Path) -> None:
+        """Load and present a working document from the supplied path.
+
+        Parameters
+        ----------
+        path
+            The file containing the scene and all bound items.
+
+        Examples
+        --------
+        Open an existing scene archive.
+
+        >>> viewer.open_document(Path("survey.compasscene"))  # doctest: +SKIP
+
+        """
+        self._replace_document(self.store.load(path), path)
+
+    def save_document(self, path: Path | None = None) -> None:
+        """Save to the supplied path or the file backing the current document.
+
+        Parameters
+        ----------
+        path
+            The output path, or None to reuse the current document path.
+
+        Examples
+        --------
+        >>> viewer.save_document(Path("survey.compasscene"))  # doctest: +SKIP
+
+        """
+        path = path if path is not None else self._document_path
+        if path is None:
+            raise ValueError("Choose a file path before saving a new document.")
+        self.store.save(self.editor.document, path)
+        self._document_path = path
+        self.editor.mark_saved()
+
+    def export_scene(self, path: Path, *, selected: bool = False) -> None:
+        """Export the working scene or the currently selected branches.
+
+        Parameters
+        ----------
+        path
+            The destination JSON, USD, or glTF file. Without a suffix, use JSON.
+        selected
+            Whether to export only the selected occurrences and their descendants.
+
+        Examples
+        --------
+        >>> viewer.export_scene(Path("survey.json"))  # doctest: +SKIP
+        >>> viewer.export_scene(Path("detail.gltf"), selected=True)  # doctest: +SKIP
+
+        """
+        export_scene(self.scene, path if path.suffix else path.with_suffix(".json"), selection=self.selected_object_guids if selected else None, renderer=self._scene_renderer)
+
+    def add_items(self, items: Iterable["Data"], *, parent: UUID | None = None) -> tuple["SceneObject", ...]:
+        """Add document data and select its scene occurrences as a single edit.
+
+        Passing an item from the document store binds a new occurrence to that same item.
+
+        Parameters
+        ----------
+        items
+            COMPAS data with a Desktop drawing handler.
+        parent
+            The destination group GUID or None to append at scene level.
+
+        Returns
+        -------
+        tuple[SceneObject, ...]
+            The inserted scene occurrences in input order.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> (occurrence,) = viewer.add_items([Point(1, 2, 3)])  # doctest: +SKIP
+
+        """
+        known_items = dict(self.editor.document.item_store)
+        objects = []
+        for item in items:
+            if item.guid in known_items and known_items[item.guid] is not item:
+                item = item.copy()
+            known_items[item.guid] = item
+            obj = get_sceneobject_cls(item)(item=item)
+            self._scene_renderer.draw_object(obj)
+            objects.append(obj)
+        if self.editor.execute(InsertObjects(tuple(objects), parent), label="Add items"):
+            self.select_objects(obj.guid for obj in objects)
+        return tuple(objects)
+
+    def add_data(self, items: Iterable["Data"]) -> bool:
+        """Insert data into the working document as a single undoable edit.
+
+        An item already stored by identity is reused. Conflicting GUIDs are copied.
+
+        Parameters
+        ----------
+        items
+            COMPAS data to add to the inventory.
+
+        Returns
+        -------
+        bool
+            Whether the edit added any data.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> viewer.add_data([Point(1, 2, 3)])  # doctest: +SKIP
+        True
+
+        """
+        return self.editor.execute(InsertData(tuple(items)))
+
+    def import_data(self, path: Path) -> bool:
+        """Load COMPAS JSON into the document inventory as one undoable edit.
+
+        Parameters
+        ----------
+        path
+            A file with one COMPAS data item or a list of items.
+
+        Returns
+        -------
+        bool
+            Whether any data was added to the inventory.
+
+        Examples
+        --------
+        >>> viewer.import_data(Path("survey-points.json"))  # doctest: +SKIP
+        True
+
+        """
+        file_store = self.store if isinstance(self.store, SceneFileStore) else SceneFileStore()
+        return self.add_data(file_store.load_data(path))
+
+    def export_data(self, path: Path, *, selected: bool = False) -> None:
+        """Export document items as a list of COMPAS JSON objects.
+
+        Parameters
+        ----------
+        path
+            The destination file. Append the JSON suffix if omitted.
+        selected
+            Whether to export only the selected data items.
+
+        Examples
+        --------
+        >>> viewer.export_data(Path("survey-points.json"), selected=True)  # doctest: +SKIP
+
+        """
+        path = path if path.suffix else path.with_suffix(".json")
+        store = self.editor.document.item_store
+        items = [store[guid] for guid in self.selected_item_guids] if selected else list(store.values())
+        with TemporaryDirectory(dir=path.parent) as directory:
+            staged = Path(directory) / path.name
+            json_dump(items, staged, pretty=True)
+            staged.replace(path)
+
+    def can_place_data(self, item: "Data") -> bool:
+        """Check whether the active renderer can display an occurrence of an item.
+
+        Parameters
+        ----------
+        item
+            The data to check.
+
+        Returns
+        -------
+        bool
+            Whether the item has a Core scene-object type with drawing support.
+
+        Examples
+        --------
+        >>> from compas.geometry import Point
+        >>> viewer.can_place_data(Point(1, 2, 3))  # doctest: +SKIP
+        True
+
+        """
+        try:
+            return self._scene_renderer.supports(get_sceneobject_cls(item))
+        except SceneObjectNotRegisteredError:
+            return False
+
+    def run_action(self, action_id: str) -> None:
+        """Run a registered action, including actions without a UI control.
+
+        Parameters
+        ----------
+        action_id
+            The ID of a registered Viewer action.
+
+        Examples
+        --------
+        >>> viewer.run_action("viewer.fit")  # doctest: +SKIP
+
+        """
+        self._actions[action_id].run(self)
+
+    @property
+    def is_measuring_distance(self) -> bool:
+        """Whether Measure Distance is on or displaying its result.
+
+        Returns
+        -------
+        bool
+            True until the active distance measurement is cleared.
+
+        Examples
+        --------
+        >>> viewer.is_measuring_distance  # doctest: +SKIP
+
+        """
+        return self._viewport.is_inspecting_distance
+
+    def measure_distance(self) -> None:
+        """Toggle the viewport's transient distance measurement.
+
+        Examples
+        --------
+        Start measuring, click two grid points or geometry vertices, then clear the result.
+
+        >>> viewer.measure_distance()  # doctest: +SKIP
+        >>> viewer.measure_distance()  # doctest: +SKIP
+
+        """
+        self._viewport.measure_distance()
+
+    def add_annotation(self, entry: SceneAnnotation) -> None:
+        """Attach an annotation to the working scene as an undoable edit.
+
+        Parameters
+        ----------
+        entry
+            The detached Core annotation entry and its item.
+
+        Examples
+        --------
+        >>> from compas.scene import SceneAnnotation, TextAnnotation
+        >>> entry = SceneAnnotation(TextAnnotation("North", [0, 0, 0]), name="North")
+        >>> viewer.add_annotation(entry)  # doctest: +SKIP
+
+        """
+        self.editor.execute(AddAnnotation(entry), label=f"Add {entry.name}")
+
+    def add_fixed_distance_dimension(self) -> None:
+        """Start picking two points for a saved fixed distance dimension.
+
+        Examples
+        --------
+        Start the tool, then click two visible snap points in the viewport.
+
+        >>> viewer.add_fixed_distance_dimension()  # doctest: +SKIP
+
+        """
+        self._viewport.measure_distance(self._add_distance_dimension)
+
+    def _add_distance_dimension(self, start: "WorldPoint", end: "WorldPoint") -> None:
+        """Create a dimension with fixed anchors at the two measured points.
+
+        Parameters
+        ----------
+        start, end
+            The snapped world coordinates.
+
+        Examples
+        --------
+        >>> viewer._add_distance_dimension((0, 0, 0), (4, 0, 0))  # doctest: +SKIP
+
+        """
+        item = DistanceDimension(PointAnchor(start), PointAnchor(end))
+        self.add_annotation(SceneAnnotation(item, name="Distance dimension", style=DimensionStyle(label_offset=18)))
+
+    def fit_scene(self) -> None:
+        """Frame the displayed scene geometry.
+
+        Examples
+        --------
+        >>> viewer.fit_scene()  # doctest: +SKIP
+
+        """
+        self._viewport.fit_scene()
+
+    def focus_selected(self) -> None:
+        """Frame the visible selected geometry, including descendants of selected groups.
+
+        Examples
+        --------
+        >>> viewer.focus_selected()  # doctest: +SKIP
+
+        """
+        drawing = self._presenter.drawing
+        visible = self._presenter.highlighted_objects(self._selected_object_guids)
+        if visible:
+            self._viewport.fit(drawing.positions(frozenset(visible)))
+
+    def isolate_selected(self) -> None:
+        """Show and frame the visible selected geometry in the viewport.
+
+        Examples
+        --------
+        >>> viewer.isolate_selected()  # doctest: +SKIP
+
+        """
+        if self._selected_object_guids:
+            self._set_isolation(self._selected_object_guids)
+
+    def end_isolation(self) -> None:
+        """Restore and frame the whole visible scene.
+
+        Examples
+        --------
+        >>> viewer.end_isolation()  # doctest: +SKIP
+
+        """
+        if self.is_isolated:
+            self._set_isolation(())
+
+    def set_view(self, view: View) -> None:
+        """Choose a camera preset.
+
+        Parameters
+        ----------
+        view
+            The requested camera preset.
+
+        Examples
+        --------
+        >>> viewer.set_view(View.TOP)  # doctest: +SKIP
+
+        """
+        self._viewport.set_view(view)
+
+    def set_render_mode(self, mode: RenderMode) -> None:
+        """Change the viewport rendering mode.
+
+        Parameters
+        ----------
+        mode
+            The mode to apply to the current viewport.
+
+        Examples
+        --------
+        >>> viewer.set_render_mode(RenderMode.WIREFRAME)  # doctest: +SKIP
+
+        """
+        if mode is self.render_mode:
+            return
+        if self._presenter.set_wireframe(mode is RenderMode.WIREFRAME):
+            self._viewport.set_drawing(self._presenter.drawing)
+            self.select_objects(self._selected_object_guids)
+        self._viewport.set_render_mode(mode)
+        self._window.render_mode_changed.emit()
+
+    def set_field_of_view(self, degrees: float) -> None:
+        """Change the perspective field of view.
+
+        Parameters
+        ----------
+        degrees
+            The perspective field of view in degrees.
+
+        Examples
+        --------
+        >>> viewer.set_field_of_view(55)  # doctest: +SKIP
+
+        """
+        self._viewport.set_field_of_view(degrees)
+
+    def set_camera_settings(self, settings: "CameraSettings") -> None:
+        """Apply settings to this viewer's camera.
+
+        Parameters
+        ----------
+        settings
+            The authored camera state to apply to this viewport.
+
+        Examples
+        --------
+        >>> viewer.set_camera_settings(viewer.camera_settings.with_view(View.FRONT))  # doctest: +SKIP
+
+        """
+        self._viewport.set_camera_settings(settings)
+
+    def set_grid_settings(self, settings: GridSettings) -> None:
+        """Replace the viewport grid settings.
+
+        Parameters
+        ----------
+        settings
+            The visibility, spacing, and interval count for the grid.
+
+        Examples
+        --------
+        >>> viewer.set_grid_settings(GridSettings(spacing=0.5, steps=12))  # doctest: +SKIP
+
+        """
+        self._viewport.set_grid_settings(settings)
+
+    def set_appearance(self, appearance: Appearance) -> None:
+        """Choose system, light, or dark mode.
+
+        Parameters
+        ----------
+        appearance
+            The system, light, or dark appearance mode.
+
+        Examples
+        --------
+        >>> viewer.set_appearance("dark")  # doctest: +SKIP
+
+        """
+        self._window.set_appearance(appearance)
+
+    def set_viewport_colors(self, colors: ViewportColors) -> None:
+        """Apply explicit viewport colors over the active theme.
+
+        Parameters
+        ----------
+        colors
+            The viewport color overrides.
+
+        Examples
+        --------
+        >>> viewer.set_viewport_colors(ViewportColors(background=(0.1, 0.2, 0.3)))  # doctest: +SKIP
+
+        """
+        self._viewport.set_colors(colors)
+
+    def has_sidebar(self, side: Sidebar) -> bool:
+        """Whether the extension layout places a sidebar on this side.
+
+        Parameters
+        ----------
+        side
+            The left or right side of the viewport.
+
+        Returns
+        -------
+        bool
+            True when the requested sidebar is present.
+
+        Examples
+        --------
+        >>> has_scene_panel = viewer.has_sidebar("right")  # doctest: +SKIP
+
+        """
+        return self._window.has_sidebar(side)
+
+    def toggle_sidebar(self, side: Sidebar) -> None:
+        """Show or hide the sidebar placed on this side by the layout.
+
+        Parameters
+        ----------
+        side
+            The left or right side of the viewport.
+
+        Examples
+        --------
+        >>> viewer.toggle_sidebar("right")  # doctest: +SKIP
+
+        """
+        self._window.toggle_sidebar(side)
+
+    def refresh_scene(self) -> None:
+        """Display edits made directly to the Core scene.
+
+        Examples
+        --------
+        >>> occurrence.show = False  # doctest: +SKIP
+        >>> viewer.refresh_scene()  # doctest: +SKIP
+
+        """
+        self.editor.refresh_scene()
+
+    def show(self) -> None:
+        """Show the window and run Qt when the caller has no active event loop.
+
+        Examples
+        --------
+        Start the Qt event loop in a desktop session.
+
+        >>> viewer.show()  # doctest: +SKIP
+
+        """
+        self._window.show()
+        self._viewport.setFocus()
+        if self._app.thread().loopLevel() == 0:
+            self._app.exec()
+
+    def _replace_document(self, document: SceneDocument, path: Path | None) -> None:
+        """Install a prepared document and clear the previous measurement and selection.
+
+        Parameters
+        ----------
+        document
+            The working scene document.
+        path
+            The new document path, or None for an untitled document.
+
+        Examples
+        --------
+        >>> viewer._replace_document(document, Path("survey.compasscene"))  # doctest: +SKIP
+
+        """
+        presenter = ScenePresenter(document, self._scene_renderer, wireframe=self.render_mode is RenderMode.WIREFRAME)
+        self._unsubscribe_editor()
+        self.editor = DocumentEditor(document)
+        self._unsubscribe_editor = self.editor.subscribe(self._document_changed)
+        self._document_path = path
+        self._presenter = presenter
+        self._viewport.cancel_distance_measurement()
+        self._viewport.set_drawing(presenter.drawing)
+        self._viewport.set_annotations(self.scene)
+        self.select_items(())
+        self.select_annotations(())
+        self.fit_scene()
+        self.scene_refreshed.emit()
+
+    def _document_changed(self, change: DocumentChange) -> None:
+        """Update the presentation and notify UI controls about a document edit.
+
+        Parameters
+        ----------
+        change
+            The part of the working document that changed.
+
+        Examples
+        --------
+        >>> viewer._document_changed(DocumentChange.SCENE)  # doctest: +SKIP
+
+        """
+        if self._presenter.refresh(change):
+            self._viewport.set_drawing(self._presenter.drawing)
+            self.select_objects(guid for guid in self._selected_object_guids if guid in self.scene.object_store)
+        self._viewport.set_annotations(self.scene)
+        self.select_annotations(self._selected_annotation_guids)
+        self._set_item_selection(self._selected_item_guids)
+        self.scene_refreshed.emit()
+
+    def _set_isolation(self, selection: tuple[UUID, ...]) -> None:
+        """Update viewport isolation and its framing.
+
+        Parameters
+        ----------
+        selection
+            The selected scene occurrence identifiers.
+
+        Examples
+        --------
+        >>> viewer._set_isolation((occurrence.guid,))  # doctest: +SKIP
+
+        """
+        if self._presenter.isolate(selection):
+            self._viewport.set_drawing(self._presenter.drawing)
+            self.select_objects(self._selected_object_guids)
+            self.fit_scene()
+            self._window.isolation_changed.emit()
+
+    def _pick_object(self, guid: UUID | None, extend: bool) -> None:
+        """Replace or toggle the scene selection after a viewport click.
+
+        Parameters
+        ----------
+        guid
+            The occurrence under the cursor, if one was picked.
+        extend
+            Whether to toggle the hit occurrence in the existing selection.
+
+        Examples
+        --------
+        >>> viewer._pick_object(occurrence.guid, extend=True)  # doctest: +SKIP
+
+        """
+        if not extend:
+            self._pick_objects((guid,) if guid is not None else (), extend=False)
+        elif guid is not None:
+            if guid in self._selected_object_guids:
+                self.select_objects(selected for selected in self._selected_object_guids if selected != guid)
+            else:
+                self.select_objects((*self._selected_object_guids, guid))
+
+    def _pick_annotation(self, guid: UUID, extend: bool) -> None:
+        """Replace or toggle annotation selection after picking the overlay.
+
+        Parameters
+        ----------
+        guid
+            The annotation under the cursor.
+        extend
+            Whether to toggle the annotation while retaining other selections.
+
+        Examples
+        --------
+        >>> viewer._pick_annotation(label.guid, extend=False)  # doctest: +SKIP
+
+        """
+        selected = self._selected_annotation_guids
+        if not extend:
+            self.select_items(())
+            selected = (guid,)
+        elif guid in selected:
+            selected = tuple(current for current in selected if current != guid)
+        else:
+            selected = (*selected, guid)
+        self.select_annotations(selected)
+
+    def _pick_objects(self, guids: tuple[UUID, ...], extend: bool, annotations: tuple[UUID, ...] = ()) -> None:
+        """Apply a viewport selection and notify listeners on an empty gesture.
+
+        Parameters
+        ----------
+        guids
+            The occurrence GUIDs matched by the viewport gesture.
+        extend
+            Whether to keep the current selection.
+        annotations
+            The annotation GUIDs matched by the selection rectangle.
+
+        Examples
+        --------
+        >>> viewer._pick_objects((base.guid, cover.guid), extend=True)  # doctest: +SKIP
+
+        """
+        self.select_objects((*self._selected_object_guids, *guids) if extend else guids)
+        self.select_annotations((*self._selected_annotation_guids, *annotations) if extend else annotations)
+        if not extend and not guids:
+            self._set_item_selection(())
+            if not annotations:
+                self.viewport_selection_cleared.emit()

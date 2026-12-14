@@ -4,11 +4,11 @@ from compas.colors import Color
 from compas.datastructures import VolMesh
 from compas.geometry import Translation
 from compas.scene import Scene
-from compas_viewer_prototype import RenderMode
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype import ViewerConfig
-from compas_viewer_prototype import ViewportConfig
+from compas_desktop import RenderMode
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
+from compas_desktop import ViewerConfig
+from compas_desktop import ViewportConfig
 
 grid = VolMesh.from_meshgrid(3, 2, 2, 3, 2, 2)
 middle_cells = [cell for cell in grid.cells() if 1 < grid.cell_centroid(cell).x < 2]

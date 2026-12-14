@@ -1,7 +1,7 @@
-site_name: COMPAS Viewer Prototype
-site_description: User guide, examples, and API reference for the COMPAS Viewer prototype.
-repo_name: tomvanmele/compas_viewer_prototype
-repo_url: https://github.com/tomvanmele/compas_viewer_prototype
+site_name: COMPAS Desktop
+site_description: User guide, examples, and API reference for the COMPAS Desktop.
+repo_name: compas-dev/compas_desktop
+repo_url: https://github.com/compas-dev/compas_desktop
 
 validation:
   links:
@@ -101,14 +101,14 @@ nav:
       - Custom Layout: examples/custom-layout.md
   - Reference:
       - Overview: reference/index.md
-      - compas_viewer_prototype: reference/compas_viewer_prototype.md
-      - compas_viewer_prototype.assets: reference/compas_viewer_prototype.assets.md
-      - compas_viewer_prototype.editor: reference/compas_viewer_prototype.editor.md
-      - compas_viewer_prototype.extensions: reference/compas_viewer_prototype.extensions.md
-      - compas_viewer_prototype.interaction: reference/compas_viewer_prototype.interaction.md
-      - compas_viewer_prototype.persistence: reference/compas_viewer_prototype.persistence.md
-      - compas_viewer_prototype.rendering: reference/compas_viewer_prototype.rendering.md
-      - compas_viewer_prototype.standard: reference/compas_viewer_prototype.standard.md
+      - compas_desktop: reference/compas_desktop.md
+      - compas_desktop.assets: reference/compas_desktop.assets.md
+      - compas_desktop.editor: reference/compas_desktop.editor.md
+      - compas_desktop.extensions: reference/compas_desktop.extensions.md
+      - compas_desktop.interaction: reference/compas_desktop.interaction.md
+      - compas_desktop.persistence: reference/compas_desktop.persistence.md
+      - compas_desktop.rendering: reference/compas_desktop.rendering.md
+      - compas_desktop.standard: reference/compas_desktop.standard.md
   - Background:
       - Architecture: background/architecture.md
       - Architecture Diagrams: background/viewer-diagrams.md

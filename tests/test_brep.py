@@ -9,10 +9,10 @@ from compas.geometry import Cylinder
 from compas.scene import BrepObject
 from compas.scene import GeometryObject
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype.persistence import SceneFileStore
-from compas_viewer_prototype.rendering import Primitive
-from compas_viewer_prototype.rendering import SceneRenderer
+from compas_desktop import SceneDocument
+from compas_desktop.persistence import SceneFileStore
+from compas_desktop.rendering import Primitive
+from compas_desktop.rendering import SceneRenderer
 
 
 def test_capped_brep_has_smooth_sides_and_sharp_rims():

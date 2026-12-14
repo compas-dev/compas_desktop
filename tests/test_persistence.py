@@ -13,9 +13,9 @@ from compas.geometry import Translation
 from compas.scene import PointObject
 from compas.scene import Scene
 from compas.scene import TextAnnotation
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype.persistence import SceneFileStore
-from compas_viewer_prototype.persistence import load_scene_json
+from compas_desktop import SceneDocument
+from compas_desktop.persistence import SceneFileStore
+from compas_desktop.persistence import load_scene_json
 
 
 def test_round_trip_preserves_scene_identity_hierarchy_and_shared_binding(tmp_path):
@@ -91,6 +91,7 @@ def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_p
     point = scene.add(Point(1, 0, 0))
     payload = json.loads(json_dumps(scene))
     payload["data"]["version"] = 6
+    payload["data"].pop("annotation_groups", None)
     records = {entry["guid"]: entry["data"]["extensions"] for entry in payload["data"]["objects"]}
     records[str(point.guid)]["compas.scene.PointObject"] = {"pointsize": 13}
     state = records[str(second.guid)]["compas.scene.MeshObject"]
@@ -120,7 +121,7 @@ def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_p
     store.save(SceneDocument(restored), updated)
     with ZipFile(updated) as archive:
         saved = json.loads(archive.read("scene.json"))
-    assert saved["data"]["version"] == Scene.SCHEMA_VERSION == 7
+    assert saved["data"]["version"] == Scene.SCHEMA_VERSION
     assert store.load(updated).scene.object(second.guid).edge_keys == [edge]
 
 

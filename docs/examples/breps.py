@@ -9,9 +9,9 @@ from compas.geometry import Frame
 from compas.geometry import Plane
 from compas.geometry import Translation
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
-from compas_viewer_prototype.persistence import SceneFileStore
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
+from compas_desktop.persistence import SceneFileStore
 
 
 def brep_scene() -> Scene:

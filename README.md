@@ -1,14 +1,14 @@
-# COMPAS Viewer Prototype
+# COMPAS Desktop
 
 An extensible desktop Viewer for inspecting, editing, and saving COMPAS scenes. The standard interface provides scene and data inspectors, object settings, and a viewport. Python extensions can supply their own layouts, actions, panels, and renderers.
 
 ## Run the Viewer
 
-Use Python 3.12 or newer and `uv`. From the Viewer checkout, sync the locked environment and start the Viewer. The lock includes the required Core revision.
+Use Python 3.12 or newer and `uv`. From the Viewer checkout, sync the locked environment and start the Viewer. The lock uses COMPAS 3 from Core's `initiative/scene-viewer-prototype` branch for the Scene APIs the Viewer needs.
 
 ```sh
 uv sync --locked
-uv run python -m compas_viewer_prototype
+uv run python -m compas_desktop
 ```
 
 See [Installation](docs/getting-started/installation.md), [First Steps](docs/getting-started/first-steps.md), and the [example scripts](docs/examples/index.md).

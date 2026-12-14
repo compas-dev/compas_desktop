@@ -233,8 +233,8 @@ wheels = [
 
 [[package]]
 name = "compas"
-version = "2.16.0"
-source = { git = "https://github.com/compas-dev/compas.git?rev=98c94908f1366878be84c1c091cdb750972d54e3#98c94908f1366878be84c1c091cdb750972d54e3" }
+version = "3.0.0"
+source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#956fcb36fc099d341fc3aeda92727239b2a6f298" }
 dependencies = [
     { name = "mapbox-earcut" },
     { name = "networkx" },
@@ -245,7 +245,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "compas-viewer-prototype"
+name = "compas-desktop"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -272,7 +272,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "compas", git = "https://github.com/compas-dev/compas.git?rev=98c94908f1366878be84c1c091cdb750972d54e3" },
+    { name = "compas", git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype" },
     { name = "numpy" },
     { name = "pyopengl" },
     { name = "pyside6" },

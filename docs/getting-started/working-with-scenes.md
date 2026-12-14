@@ -20,7 +20,7 @@ The available controls depend on the selected object's [geometry type](display-s
 
 **Add Group** creates a group. **Scene → Add Object** lets you choose an existing data item and adds a scene object that shares it. Both actions add inside a single selected group or at scene level. Drag selected rows onto a group to move them inside it. Drop between top-level rows or in the empty tree area to move them out. Objects keep their local transformations and inherit their new ancestors' transformations. Reordering and regrouping can be undone from **Edit**.
 
-From a script, call `viewer.export_scene(Path("detail.gltf"), selected=True)` or `viewer.add_items([Point(1, 2, 3)])`. Use `load_scene_json` from `compas_viewer_prototype.persistence` to read a lossless Scene JSON export with its items already bound.
+From a script, call `viewer.export_scene(Path("detail.gltf"), selected=True)` or `viewer.add_items([Point(1, 2, 3)])`. Use `load_scene_json` from `compas_desktop.persistence` to read a lossless Scene JSON export with its items already bound.
 
 ## Create, import, and export data
 
@@ -49,7 +49,7 @@ History belongs to the current editing session. Opening or creating a document s
 Use the running Viewer's editor for changes that should appear in Undo history. In a script that already has a Viewer and a scene occurrence, update the object from the GUI thread.
 
 ```pycon
->>> from compas_viewer_prototype.editor import SetObjectAttribute
+>>> from compas_desktop.editor import SetObjectAttribute
 >>> viewer.editor.execute(SetObjectAttribute("show", {occurrence.guid: False}))  # doctest: +SKIP
 True
 ```
@@ -61,3 +61,19 @@ The editor notifies the Viewer as soon as the command succeeds. After a direct C
 Choose **Analysis → Measure Distance** and hover near a target to see its snap marker. Click to set the first point, then follow the temporary line as you move the cursor to the second. Targets include visible XY grid intersections, displayed point markers, and original vertices of lines, polylines, polygons, boxes, meshes, polygonal surfaces, VolMeshes, and BReps. The line and distance stay anchored to the two points. Press Escape or turn off **Measure Distance** to clear them.
 
 Select one object for **Measure Area** or **Measure Volume**. Results use the object's full scene placement and are reported in scene units, squared or cubed as appropriate. VolMesh area follows the exterior boundary. Volume requires an enclosed solid. Area sampled from curved geometry is labeled as estimated. Measurements are temporary and leave the document unchanged.
+
+## Annotations
+
+Open **Annotations** in the right sidebar to see the scene's text, arrows, and distance dimensions. Select an annotation in the tree or viewport to highlight it and open **Annotation Settings** below the tree. Edit the available text, coordinates, dimension formatting, or presentation settings. These edits support Undo and Redo. Use Shift-click in the viewport to toggle an annotation in the selection. Selecting a group highlights its visible members. Click empty viewport space to clear the selection. Double-click a name to rename it, or use its checkbox to change visibility. Both changes support Undo and Redo.
+
+With a [Core checkout that supports annotation groups](installation.md), select annotation rows and click **Group Selected…**. Collapse a group using its disclosure arrow. Its checkbox controls which members are drawn, while each member keeps its own checkbox state. Right-click rows to move them to a group or remove them from one. **Ungroup** removes the selected group and keeps its annotations. Group edits support Undo and Redo and are saved in the scene archive.
+
+Use **Analysis → Add Fixed Distance Dimension** and click two snap points to save a dimension at those world coordinates. The **Measure Distance** action shows a temporary measurement. Press Esc to cancel either tool while picking.
+
+From Python, attach text, arrows, or dimensions to a Core Scene with `scene.add_annotation()` before opening Desktop. In the open Viewer, use `viewer.add_annotation(entry)` with a Core `SceneAnnotation` to record an undoable edit. An associative dimension created with a Core `ComponentAnchor` follows its referenced scene occurrence. The sidebar reports unresolved dimensions. Save the scene as a `.compasscene` archive to reopen the annotations and their authored settings.
+
+Run the Python example to open the Annotations tab with a text label, an arrow, and both dimension types.
+
+```sh
+uv run python docs/examples/annotations.py
+```

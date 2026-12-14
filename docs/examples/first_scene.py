@@ -3,8 +3,8 @@
 from compas.geometry import Box
 from compas.geometry import Translation
 from compas.scene import Scene
-from compas_viewer_prototype import SceneDocument
-from compas_viewer_prototype import Viewer
+from compas_desktop import SceneDocument
+from compas_desktop import Viewer
 
 
 def build_viewer() -> Viewer:

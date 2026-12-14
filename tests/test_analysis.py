@@ -14,11 +14,11 @@ from compas.geometry import Polyhedron
 from compas.geometry import Scale
 from compas.geometry import Sphere
 from compas.scene import Scene
-from compas_viewer_prototype import GridSettings
-from compas_viewer_prototype.analysis import object_area
-from compas_viewer_prototype.analysis import object_volume
-from compas_viewer_prototype.rendering import SceneRenderer
-from compas_viewer_prototype.rendering.snap_query import SnapQuery
+from compas_desktop import GridSettings
+from compas_desktop.analysis import object_area
+from compas_desktop.analysis import object_volume
+from compas_desktop.rendering import SceneRenderer
+from compas_desktop.rendering.snap_query import SnapQuery
 
 
 @pytest.mark.parametrize("representation", ["shape", "mesh", "polygonal surface", "polyhedron"])
@@ -32,7 +32,7 @@ def test_measure_a_closed_box_after_parent_scale(representation):
 
     assert object_area(occurrence) == (124.0, False)
     assert object_volume(occurrence) == pytest.approx(72.0)
-    assert box.volume() == 24.0
+    assert box.volume == 24.0
 
 
 def test_planar_region_area_subtracts_holes_after_scene_scale():
@@ -58,7 +58,7 @@ def test_measure_curved_geometry_and_open_surfaces():
     assert object_volume(sphere) == pytest.approx(64 * np.pi)
 
     cylinder = scene.add(CylindricalSurface(1.0))
-    assert object_area(cylinder) == (cylinder.item.area(), False)
+    assert object_area(cylinder) == (cylinder.item.area, False)
     with pytest.raises(ValueError, match="encloses a solid"):
         object_volume(cylinder)
 

@@ -36,7 +36,7 @@ sequenceDiagram
     V->>V: Focus viewport and<br/>start Qt loop if needed
 ```
 
-Omit `extensions` for the stock UI, pass `extensions=()` for a bare viewport, or supply application extensions. Layouts place registered action and panel IDs. Menus, toolbars, and scripts use the same `viewer.run_action(id)` entry point. [Viewer setup](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/viewer.py) · [Extension registry](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/extensions/extension_registry.py)
+Omit `extensions` for the stock UI, pass `extensions=()` for a bare viewport, or supply application extensions. Layouts place registered action and panel IDs. Menus, toolbars, and scripts use the same `viewer.run_action(id)` entry point. [Viewer setup](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/viewer.py) · [Extension registry](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/extensions/extension_registry.py)
 
 ## State ownership
 
@@ -51,7 +51,7 @@ flowchart TB
     B -->|same item_guid| Item
 ```
 
-Core scene objects own authored visualization settings such as mesh channel visibility, component sets, and colors. The Scene tree, selection, and drawing batches use **occurrence GUIDs**, so two occurrences of the same geometry can be selected and styled independently. [Scene document](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/editor/scene_document.py) · [Core scene and context boundary](architecture.md#core-scene-and-visualization-contexts)
+Core scene objects own authored visualization settings such as mesh channel visibility, component sets, and colors. The Scene tree, selection, and drawing batches use **occurrence GUIDs**, so two occurrences of the same geometry can be selected and styled independently. [Scene document](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/editor/scene_document.py) · [Core scene and context boundary](architecture.md#core-scene-and-visualization-contexts)
 
 | Runtime state | Owner |
 | --- | --- |
@@ -87,7 +87,7 @@ sequenceDiagram
     Panel->>Core: Read updated values
 ```
 
-The scene-tree rename uses `RenameObject`. Both commands put previous values in their inverse commands, and Core validates editable attributes when they are updated. Undo and redo use the same notification path. Scripts that edit Core directly can call `viewer.refresh_scene()` to rebuild presentation and clear command history. [Object Settings](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/standard/object_settings.py) · [Editor](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/editor/document_editor.py) · [Commands](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/editor/commands.py)
+The scene-tree rename uses `RenameObject`. Both commands put previous values in their inverse commands, and Core validates editable attributes when they are updated. Undo and redo use the same notification path. Scripts that edit Core directly can call `viewer.refresh_scene()` to rebuild presentation and clear command history. [Object Settings](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/standard/object_settings.py) · [Editor](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/editor/document_editor.py) · [Commands](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/editor/commands.py)
 
 **Document History** calls `DocumentEditor.seek(position)` to move across several edits. The editor runs the same commands used by Undo and Redo and emits one change for the final position. View state is outside the timeline.
 
@@ -122,7 +122,7 @@ sequenceDiagram
     V->>V: Emit scene_refreshed
 ```
 
-The same renderer prepares the initial drawing and rebuilds it when isolation changes or the Viewer enters or leaves Wireframe. The presenter expands isolated groups to their descendants. In Wireframe, the mesh renderer supplies original face edges. The drawing is CPU data. It includes packed XYZ/RGB face rows, styled point and line batches, and the occurrence IDs needed for picking and highlighting. [Scene presenter](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/rendering/scene_presenter.py) · [Scene renderer](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/rendering/scene_renderer.py) · [Scene drawing](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/rendering/scene_drawing.py)
+The same renderer prepares the initial drawing and rebuilds it when isolation changes or the Viewer enters or leaves Wireframe. The presenter expands isolated groups to their descendants. In Wireframe, the mesh renderer supplies original face edges. The drawing is CPU data. It includes packed XYZ/RGB face rows, styled point and line batches, and the occurrence IDs needed for picking and highlighting. [Scene presenter](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/scene_presenter.py) · [Scene renderer](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/scene_renderer.py) · [Scene drawing](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/scene_drawing.py)
 
 ## Rendering a frame
 
@@ -151,7 +151,7 @@ sequenceDiagram
     VP-->>Qt: Return from paintGL()
 ```
 
-Qt schedules paints. Camera moves and highlight changes can reuse the existing GPU buffers. Scene drawing and grid changes can queue a fresh upload. Lit and Flat Color share the same geometry. Ghosted draws the guides and blends translucent scene primitives in depth order. The viewport releases GPU resources with its context current when the window closes or Qt destroys the context. [Viewport](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/desktop/viewport.py) · [OpenGL renderer](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/rendering/opengl_renderer.py)
+Qt schedules paints. Camera moves and highlight changes can reuse the existing GPU buffers. Scene drawing and grid changes can queue a fresh upload. Lit and Flat Color share the same geometry. Ghosted draws the guides and blends translucent scene primitives in depth order. The viewport releases GPU resources with its context current when the window closes or Qt destroys the context. [Viewport](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/desktop/viewport.py) · [OpenGL renderer](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/opengl_renderer.py)
 
 ## Picking and selection
 
@@ -186,7 +186,7 @@ sequenceDiagram
     V-->>UI: selection_changed<br/>if the selection changed
 ```
 
-Picking uses the current CPU drawing, including the component batches shown in Wireframe. A left-to-right drag selects fully enclosed occurrences and a right-to-left drag also selects overlaps. The Viewer keeps the group selected as an occurrence while its drawable descendants receive the highlight. [Scene drawing](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/rendering/scene_drawing.py) · [Viewer selection](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/viewer.py) · [Scene panel](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/standard/scene_panel.py)
+Picking uses the current CPU drawing, including the component batches shown in Wireframe. A left-to-right drag selects fully enclosed occurrences and a right-to-left drag also selects overlaps. The Viewer keeps the group selected as an occurrence while its drawable descendants receive the highlight. [Scene drawing](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/scene_drawing.py) · [Viewer selection](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/viewer.py) · [Scene panel](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/standard/scene_panel.py)
 
 ## Opening and saving documents
 
@@ -223,4 +223,4 @@ sequenceDiagram
     end
 ```
 
-The default file adapter saves the Core scene and item store in one archive. Edit history, camera, selection, and other view state live in the running Viewer. The stock File actions check for unsaved edits before replacing the document. The `DocumentStore` interface allows applications to supply their own storage. [Document operations](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/viewer.py) · [File actions](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/standard/file_actions.py) · [Default file store](https://github.com/tomvanmele/compas_viewer_prototype/blob/main/src/compas_viewer_prototype/persistence/scene_file_store.py)
+The default file adapter saves the Core scene and item store in one archive. Edit history, camera, selection, and other view state live in the running Viewer. The stock File actions check for unsaved edits before replacing the document. The `DocumentStore` interface allows applications to supply their own storage. [Document operations](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/viewer.py) · [File actions](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/standard/file_actions.py) · [Default file store](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/persistence/scene_file_store.py)
