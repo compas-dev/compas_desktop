@@ -124,6 +124,7 @@ class _SceneTree(QTreeWidget):
                     parent = root if parent_guid == root_guid else self._items[parent_guid]
                     item = QTreeWidgetItem(parent)
                     flags = item.flags() | Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsDragEnabled
+                    flags &= ~Qt.ItemFlag.ItemIsUserCheckable
                     if not isinstance(scene.object(guid), Group):
                         flags &= ~Qt.ItemFlag.ItemIsDropEnabled
                     item.setFlags(flags)
@@ -312,22 +313,24 @@ class _SceneTree(QTreeWidget):
 
     @Slot(QTreeWidgetItem, int)
     def _rename(self, item: QTreeWidgetItem, column: int) -> None:
-        """Submit an edit for an occurrence renamed in the tree.
+        """Commit a scene-object name edit through the document editor.
 
         Parameters
         ----------
         item
-            The Qt tree item whose name was edited.
+            The edited scene-object row.
         column
-            The tree column that was edited.
+            The column whose data changed.
 
         Examples
         --------
-        >>> tree._rename(item, column=0)  # doctest: +SKIP
+        >>> tree.topLevelItem(0).setText(0, "Pier")  # doctest: +SKIP
 
         """
+        if column != 0:
+            return
         guid = item.data(0, Qt.ItemDataRole.UserRole)
-        self._viewer.editor.execute(RenameObject(guid, item.text(column)))
+        self._viewer.editor.execute(RenameObject(guid, item.text(0)))
 
 
 class _ScenePanel(QWidget):
@@ -366,11 +369,12 @@ class _ScenePanel(QWidget):
         self._splitter.addWidget(_SceneTree(viewer))
 
         settings = QScrollArea()
+        settings.setObjectName("viewerSettingsScroll")
         settings.setFrameShape(QFrame.Shape.NoFrame)
         settings.setWidgetResizable(True)
         settings.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         canvas = QWidget()
-        canvas.setObjectName("viewerObjectSettingsCanvas")
+        canvas.setObjectName("viewerSettingsCanvas")
         canvas_layout = QVBoxLayout(canvas)
         canvas_layout.setContentsMargins(8, 8, 8, 8)
         canvas_layout.addWidget(ObjectSettings(viewer))

@@ -105,7 +105,7 @@ def dock_separator_style(theme: Theme) -> str:
 
 
 def sidebar_style(theme: Theme) -> str:
-    """Paint the sidebar tabs, Data split, and editing controls in the Viewer theme.
+    """Paint the sidebar tabs, settings surfaces, and editing controls.
 
     Parameters
     ----------
@@ -134,8 +134,17 @@ def sidebar_style(theme: Theme) -> str:
         QDockWidget QWidget {{
             color: {theme.text};
         }}
-        QDockWidget > QWidget, QWidget#viewerObjectSettingsCanvas, QTreeView, QScrollArea, QGroupBox, QComboBox {{
+        QDockWidget > QWidget, QWidget#viewerAnnotations,
+        QTreeView, QScrollArea, QGroupBox, QComboBox {{
             background-color: {theme.panel};
+        }}
+        QTreeWidget#viewerSceneTree, QTreeWidget#viewerAnnotationTree {{
+            background-color: {theme.sidebar_tree or theme.panel};
+        }}
+        QScrollArea#viewerSettingsScroll, QWidget#viewerSettingsCanvas,
+        QWidget#viewerObjectSettings, QWidget#viewerAnnotationSettings,
+        QWidget#viewerSettingsCanvas QGroupBox {{
+            background-color: {theme.sidebar_settings or theme.panel};
         }}
         QTabWidget#viewerSidebarTabs {{
             background-color: {theme.window};
@@ -160,7 +169,8 @@ def sidebar_style(theme: Theme) -> str:
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
-        QTableWidget#viewerDataTable QHeaderView::section {{
+        QTableWidget#viewerDataTable QHeaderView::section,
+        QTreeWidget#viewerAnnotationTree QHeaderView::section {{
             background-color: {theme.window};
             color: {theme.text};
             border: 0;
@@ -188,10 +198,12 @@ def sidebar_style(theme: Theme) -> str:
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
-        QSplitter#viewerDataSplitter::handle:vertical {{
+        QSplitter#viewerDataSplitter::handle:vertical,
+        QSplitter#viewerAnnotationSplitter::handle:vertical {{
             background-color: {theme.divider};
         }}
-        QSplitter#viewerDataSplitter::handle:vertical:hover {{
+        QSplitter#viewerDataSplitter::handle:vertical:hover,
+        QSplitter#viewerAnnotationSplitter::handle:vertical:hover {{
             background-color: {theme.accent};
         }}
         QLineEdit {{

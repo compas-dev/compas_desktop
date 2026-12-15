@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFormLayout
 from PySide6.QtWidgets import QGroupBox
 from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QVBoxLayout
+from PySide6.QtWidgets import QWidget
 
 from compas.scene import SceneObject
 
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from ..viewer import Viewer
 
 
-class ObjectSettings(QGroupBox):
+class ObjectSettings(QWidget):
     """Edit the Core attributes shared by the current selection.
 
     Parameters
@@ -47,7 +48,9 @@ class ObjectSettings(QGroupBox):
         >>> panel = ObjectSettings(viewer)  # doctest: +SKIP
 
         """
-        super().__init__("Object Settings")
+        super().__init__()
+        self.setObjectName("viewerObjectSettings")
+        self.setAccessibleName("Object Settings")
         self._viewer = viewer
         self._selected: tuple[SceneObject, ...] = ()
         self._fields: dict[str, ObjectSettingField] = {}
@@ -58,6 +61,7 @@ class ObjectSettings(QGroupBox):
         self._error.setObjectName("objectSettingsError")
         self._error.setWordWrap(True)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._empty)
         self._groups: dict[str, tuple[QGroupBox, QFormLayout]] = {}
         for title in ("Info", "Visibility", "Color", "Display"):

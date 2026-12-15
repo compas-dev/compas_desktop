@@ -36,6 +36,10 @@ class Theme:
         The viewport highlight color as a normalized RGB triple.
     divider
         The sidebar divider color as a hexadecimal string.
+    sidebar_tree
+        The Scene and Annotations tree surface color, or None to use panel.
+    sidebar_settings
+        The Scene and Annotations settings surface color, or None to use panel.
 
     Examples
     --------
@@ -55,6 +59,8 @@ class Theme:
     y_axis: RGB
     selection: RGB
     divider: str = "#8792A1"
+    sidebar_tree: str | None = None
+    sidebar_settings: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +137,7 @@ LIGHT_THEME = Theme(
     x_axis=(0.73, 0.30, 0.32),
     y_axis=(0.28, 0.53, 0.35),
     selection=_SELECTION_YELLOW,
+    sidebar_tree="#F7F8FA",
 )
 DARK_THEME = Theme(
     window="#212832",
@@ -144,6 +151,7 @@ DARK_THEME = Theme(
     y_axis=(0.38, 0.68, 0.49),
     selection=_SELECTION_YELLOW,
     divider="#718199",
+    sidebar_settings="#202731",
 )
 
 __all__ = ["DARK_THEME", "LIGHT_THEME", "RGB", "Appearance", "Theme", "ViewportColors"]

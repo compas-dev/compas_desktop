@@ -411,6 +411,47 @@ def test_scene_tree_keeps_hierarchy_selection_and_expansion():
         viewer.window.close()
 
 
+def test_scene_visibility_controls_update_and_save_the_scene(tmp_path):
+    scene = Scene()
+    group = scene.add_group("Survey")
+    child = group.add(Point(1, 0, 0), name="Marker")
+    hidden = group.add(Point(2, 0, 0), show=False)
+    outside = scene.add(Point(3, 0, 0))
+    viewer = Viewer(SceneDocument(scene))
+    tree = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
+    try:
+        parent_row = tree.topLevelItem(0)
+        child_row = parent_row.child(0)
+        assert all(row.data(0, Qt.ItemDataRole.CheckStateRole) is None for row in (parent_row, child_row, parent_row.child(1)))
+
+        viewer.select_object(group.guid)
+        _menu_action(viewer, "Edit", "Hide Selected").trigger()
+        assert not group.show and child.show and not hidden.show
+        assert viewer._presenter.drawing.object_guids == {outside.guid}
+        assert viewer.editor.undo()
+        assert group.show
+        assert viewer._presenter.drawing.object_guids == {child.guid, outside.guid}
+        assert viewer.editor.redo()
+        visible = viewer.window.findChild(QCheckBox, "object.show")
+        assert not visible.isChecked()
+        visible.click()
+        assert group.show and not hidden.show
+
+        viewer.select_object(child.guid)
+        viewer.window.findChild(QCheckBox, "object.show").click()
+        assert not child.show and child.name == "Marker"
+        assert viewer._presenter.drawing.object_guids == {outside.guid}
+
+        path = tmp_path / "visibility.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        assert viewer.scene.object(group.guid).show
+        assert not viewer.scene.object(child.guid).show
+        assert tree.topLevelItem(0).child(0).data(0, Qt.ItemDataRole.CheckStateRole) is None
+    finally:
+        viewer.window.close()
+
+
 def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypatch):
     scene = wall()
     first, second = scene.objects[:2]
@@ -424,7 +465,9 @@ def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypa
         color = viewer.window.findChild(QToolButton, "object.color")
         visible = viewer.window.findChild(QCheckBox, "object.show")
         name = viewer.window.findChild(QLineEdit, "object.name")
-        groups = {group.title(): group for group in viewer.window.findChildren(QGroupBox)}
+        inspector = viewer.window.findChild(QWidget, "viewerObjectSettings")
+        assert not isinstance(inspector, QGroupBox)
+        groups = {group.title(): group for group in inspector.findChildren(QGroupBox)}
         assert groups["Info"].isAncestorOf(name)
         assert groups["Visibility"].isAncestorOf(visible)
         assert groups["Visibility"].findChild(QLineEdit, "object.edge_keys") is not None
@@ -2703,6 +2746,7 @@ def test_data_tab_tracks_document_items_and_details(tmp_path):
         tabs.setCurrentIndex(2)
         assert tabs.currentWidget().objectName() == "viewerAnnotations"
         tabs.setCurrentIndex(1)
+        assert table.horizontalHeader().defaultAlignment() == (Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         assert table.rowCount() == 2
         assert [[table.item(row, column).text() for column in range(table.columnCount())] for row in range(2)] == [
             ["Spare point", "Point"],
@@ -3398,38 +3442,56 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
 
     scene = Scene()
     point = scene.add(Point(0, 0, 0), name="Survey point")
+    note = scene.add_annotation(TextAnnotation("Survey", (0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(appearance="dark"))
     window = viewer.window
     dock = window.findChild(QDockWidget, "viewer.scene")
     tree = dock.findChild(QTreeWidget, "viewerSceneTree")
-    settings = dock.findChild(QScrollArea)
+    tabs = dock.findChild(QTabWidget, "viewerSidebarTabs")
+    scene_panel, data_panel, annotations = (tabs.widget(index) for index in range(3))
+    data_handle = tabs.findChild(QSplitter, "viewerDataSplitter").handle(1)
+    annotation_splitter = annotations.findChild(QSplitter, "viewerAnnotationSplitter")
+    annotation_handle = annotation_splitter.handle(1)
+    settings = scene_panel.findChild(QScrollArea)
     viewer.select_object(point.guid)
+    viewer.select_annotations((note.guid,))
     canvas = settings.widget()
-    group = canvas.findChild(QGroupBox)
-    name_field = group.findChild(QLineEdit, "object.name")
+    inspector = canvas.findChild(QWidget, "viewerObjectSettings")
+    name_field = inspector.findChild(QLineEdit, "object.name")
+    annotation_tree = annotations.findChild(QTreeWidget, "viewerAnnotationTree")
+    annotation_scroll = annotations.findChild(QScrollArea)
+    annotation_canvas = annotation_scroll.widget()
+    annotation_inspector = annotation_canvas.findChild(QWidget, "viewerAnnotationSettings")
+    annotation_info = next(group for group in annotation_inspector.findChildren(QGroupBox) if group.title() == "Info")
+    data_view = data_panel.findChild(QTableWidget, "viewerDataTable").viewport()
+    tabs.setCurrentWidget(scene_panel)
     window.show()
     window.raise_()
     window.activateWindow()
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
         assert QTest.qWaitForWindowActive(window, 4000)
-        assert group.title() == "Object Settings"
+        assert not isinstance(inspector, QGroupBox)
+        assert not isinstance(annotation_inspector, QGroupBox)
+        assert annotations.findChild(QPushButton, "groupSelectedAnnotations") is None
         inset = canvas.rect().adjusted(8, 8, -8, -8)
-        assert group.geometry() == inset
+        assert inspector.geometry() == inset
         settings.ensureWidgetVisible(name_field)
         for appearance, theme in (("dark", DARK_THEME), ("light", LIGHT_THEME), ("dark", DARK_THEME)):
             viewer.set_appearance(appearance)
-            background = QColor(theme.panel).getRgb()[:3]
-            for pane in (tree.viewport(), settings.viewport()):
+            tree_color = QColor(theme.sidebar_tree or theme.panel)
+            settings_color = QColor(theme.sidebar_settings or theme.panel)
+            assert settings_color.lightness() > tree_color.lightness()
+            for pane, color in ((tree.viewport(), tree_color), (settings.viewport(), settings_color)):
                 pixels = _pixels(pane.grab().toImage())[:, :3]
-                assert np.count_nonzero(np.all(pixels == background, axis=1)) > len(pixels) / 2
+                assert np.count_nonzero(np.all(pixels == color.getRgb()[:3], axis=1)) > len(pixels) / 2
 
             pixels = _pixels(settings.viewport().grab().toImage())[:, :3]
             assert np.any(np.all(pixels == QColor(theme.text).getRgb()[:3], axis=1))
             pixels = _pixels(tree.viewport().grab().toImage())[:, :3]
             assert np.any(np.all(pixels == QColor(theme.accent).getRgb()[:3], axis=1))
 
-            assert canvas.grab().toImage().pixelColor(2, 2) == QColor(theme.panel)
+            assert canvas.grab().toImage().pixelColor(2, 2) == settings_color
             tree.setFocus()
             field_image = name_field.grab().toImage()
             center_x = field_image.width() // 2
@@ -3439,6 +3501,32 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
 
             name_field.setFocus()
             assert name_field.grab().toImage().pixelColor(center_x, 0) == QColor(theme.accent)
+
+            tabs.setCurrentWidget(data_panel)
+            assert data_view.grab().toImage().pixelColor(2, 2) == QColor(theme.panel)
+            data_divider = data_handle.grab().toImage()
+            tabs.setCurrentWidget(annotations)
+            annotation_divider = annotation_handle.grab().toImage()
+            assert annotation_divider.height() == data_divider.height()
+            assert annotation_divider.pixelColor(annotation_divider.rect().center()) == data_divider.pixelColor(data_divider.rect().center()) == QColor(theme.divider)
+            for pane, color in ((annotation_tree.viewport(), tree_color), (annotation_scroll.viewport(), settings_color)):
+                pixels = _pixels(pane.grab().toImage())[:, :3]
+                assert np.count_nonzero(np.all(pixels == color.getRgb()[:3], axis=1)) > len(pixels) / 2
+            assert annotation_canvas.grab().toImage().pixelColor(2, 2) == settings_color
+            assert annotation_inspector.grab().toImage().pixelColor(2, 2) == settings_color
+            info_image = annotation_info.grab().toImage()
+            assert info_image.pixelColor(0, info_image.height() // 2) == QColor(theme.divider)
+            assert info_image.pixelColor(round(4 * info_image.devicePixelRatio()), info_image.height() // 2) == settings_color
+            tabs.setCurrentWidget(scene_panel)
+
+        tabs.setCurrentWidget(annotations)
+        initial = annotation_splitter.sizes()
+        center = annotation_handle.rect().center()
+        end = center - QPoint(0, 40)
+        QTest.mousePress(annotation_handle, Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseMove(annotation_handle, end)
+        QTest.mouseRelease(annotation_handle, Qt.MouseButton.LeftButton, pos=end)
+        assert annotation_splitter.sizes()[1] >= initial[1] + 30
     finally:
         window.close()
 
@@ -3472,6 +3560,7 @@ def test_native_scene_tree_geometry_icons_and_group_disclosure(application):
     tree = window.findChild(QTreeWidget, "viewerSceneTree")
     branch = tree.topLevelItem(0)
     children = [branch.child(i) for i in range(branch.childCount())]
+
     window.show()
     window.activateWindow()
     try:
@@ -3527,6 +3616,7 @@ def test_native_scene_tree_geometry_icons_and_group_disclosure(application):
             selected = _pixels(tree.viewport().grab(icon_rect).toImage())
             assert np.any(np.all(selected == QColor(theme.accent_text).getRgb(), axis=1))
             viewer.select_objects(())
+
     finally:
         window.close()
 

@@ -8,6 +8,8 @@ Opening an older COMPAS scene archive or JSON export migrates its saved display 
 
 ## Edit object settings
 
+Set **Visible** in the **Visibility** section of the object inspector, or use **Edit → Hide Selected** and **Edit → Show All**. Hiding a parent also hides its descendants in the viewport. Each descendant keeps its own visibility setting. Undo and Redo apply to these edits.
+
 Select one or more objects in the Scene tree to edit their shared Core attributes in **Object Settings** below it. The settings are grouped into **Info**, **Transformation**, **Visibility**, **Color**, and **Display**. Drag the divider beside the viewport to resize the sidebar. Drag the horizontal divider inside the sidebar to resize the settings area. The settings start at one-third of the sidebar height and scroll when needed. Use Shift-click in the viewport to add or remove objects from the selection. Selecting a group highlights its drawable children. When selected objects have different values, the panel shows a mixed value. A change applies to the selection in one Undo/Redo step.
 
 **Transformation** edits the placement relative to each object's parent. Enter three values as `[x, y, z]` for translation, rotation in degrees about fixed X, Y, Z axes, or scale. Editing one row applies it to the selection and preserves each object's other components. **Edit Matrix** accepts a complete local 4 × 4 matrix, including transformations without editable rotation and scale components. **Reset** clears each selected object's local transformation.
