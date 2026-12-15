@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from typing import ClassVar
 from typing import Literal
@@ -352,3 +353,189 @@ class SetAnnotationValue:
             else:
                 setattr(target, self.name, getattr(candidate, self.name))
         return SetAnnotationValue(self.guid, self.owner, self.name, deepcopy(previous))
+
+
+@dataclass(frozen=True, slots=True)
+class SetAnnotationVisibility:
+    """Set the visibility of annotation rows in a single history entry.
+
+    Parameters
+    ----------
+    changes
+        Annotation entry or group GUIDs and their requested visibility.
+
+    Examples
+    --------
+    >>> from compas.scene import Scene, TextAnnotation
+    >>> from compas_desktop.editor import SceneDocument
+    >>> document = SceneDocument(Scene())
+    >>> note = document.scene.add_annotation(TextAnnotation("North", (0, 0, 0)))
+    >>> undo = SetAnnotationVisibility(((note.guid, False),)).apply(document)
+    >>> note.show
+    False
+
+    """
+
+    changes: "tuple[tuple[UUID, bool], ...]"
+    change = DocumentChange.ANNOTATIONS
+
+    def apply(self, document: "SceneDocument") -> "SetAnnotationVisibility | None":
+        """Apply visibility and store each affected row's prior checkbox value.
+
+        Parameters
+        ----------
+        document
+            The working scene document.
+
+        Returns
+        -------
+        SetAnnotationVisibility | None
+            The inverse edit, or None if the values already match.
+
+        Examples
+        --------
+        >>> from compas.scene import Scene
+        >>> from compas_desktop.editor import SceneDocument
+        >>> SetAnnotationVisibility(()).apply(SceneDocument(Scene())) is None
+        True
+
+        """
+        scene = document.scene
+        changes = dict(self.changes)
+        groups: tuple[AnnotationGroup, ...] = getattr(scene, "annotation_groups", ())
+        group_ids = {group.guid for group in groups}
+        entries = [scene.annotation(guid) for guid in changes if guid not in group_ids]
+        previous = [(entry.guid, entry.show) for entry in entries if entry.show != changes[entry.guid]]
+        previous_groups = [(group.guid, group.show) for group in groups if group.guid in changes and group.show != changes[group.guid]]
+        if not previous and not previous_groups:
+            return None
+        if previous_groups:
+            setattr(scene, "annotation_groups", tuple(replace(group, show=changes[group.guid]) if group.guid in changes else group for group in groups))
+        for entry in entries:
+            entry.show = changes[entry.guid]
+        return SetAnnotationVisibility(tuple(previous + previous_groups))
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteAnnotations:
+    """Remove selected scene annotation entries as one undoable edit.
+
+    Parameters
+    ----------
+    guids
+        The identifiers of the entries to remove.
+
+    Examples
+    --------
+    >>> from compas.scene import Scene, TextAnnotation
+    >>> from compas_desktop.editor import SceneDocument
+    >>> document = SceneDocument(Scene())
+    >>> note = document.scene.add_annotation(TextAnnotation("North", (0, 0, 0)))
+    >>> restore = DeleteAnnotations((note.guid,)).apply(document)
+    >>> document.scene.annotations
+    ()
+
+    """
+
+    guids: "tuple[UUID, ...]"
+    change = DocumentChange.ANNOTATIONS
+
+    def apply(self, document: "SceneDocument") -> "_RestoreAnnotations | None":
+        """Remove the entries and retain the order and membership for Undo.
+
+        Parameters
+        ----------
+        document
+            The working scene document.
+
+        Returns
+        -------
+        _RestoreAnnotations | None
+            The inverse operation, or None when no selection applies.
+
+        Examples
+        --------
+        >>> from compas.scene import Scene
+        >>> from compas_desktop.editor import SceneDocument
+        >>> DeleteAnnotations(()).apply(SceneDocument(Scene())) is None
+        True
+
+        """
+        scene = document.scene
+        selected = set(self.guids)
+        entries = scene.annotations
+        first = next((index for index, entry in enumerate(entries) if entry.guid in selected), None)
+        if first is None:
+            return None
+        groups = getattr(scene, "annotation_groups", None)
+        for entry in entries[first:]:
+            if entry.guid in selected:
+                scene.remove_annotation(entry)
+        return _RestoreAnnotations(entries[first:], groups, self)
+
+
+@dataclass(frozen=True, slots=True)
+class _RestoreAnnotations:
+    """Restore deleted annotations and their original positions.
+
+    Parameters
+    ----------
+    tail
+        The original ordered suffix beginning with the first deleted entry.
+    groups
+        The group records before deletion, if the scene supports groups.
+    deletion
+        The deletion command for redo.
+
+    Examples
+    --------
+    >>> from compas.scene import Scene, TextAnnotation
+    >>> from compas_desktop.editor import SceneDocument
+    >>> document = SceneDocument(Scene())
+    >>> note = document.scene.add_annotation(TextAnnotation("North", (0, 0, 0)))
+    >>> restore = DeleteAnnotations((note.guid,)).apply(document)
+    >>> redo = restore.apply(document)
+    >>> document.scene.annotations == (note,)
+    True
+
+    """
+
+    tail: "tuple[SceneAnnotation, ...]"
+    groups: "tuple[AnnotationGroup, ...] | None"
+    deletion: DeleteAnnotations
+    change = DocumentChange.ANNOTATIONS
+
+    def apply(self, document: "SceneDocument") -> DeleteAnnotations:
+        """Reattach the original suffix and restore its group memberships.
+
+        Parameters
+        ----------
+        document
+            The working scene document.
+
+        Returns
+        -------
+        DeleteAnnotations
+            The deletion command for redo.
+
+        Examples
+        --------
+        >>> from compas.scene import Scene, TextAnnotation
+        >>> from compas_desktop.editor import SceneDocument
+        >>> document = SceneDocument(Scene())
+        >>> note = document.scene.add_annotation(TextAnnotation("North", (0, 0, 0)))
+        >>> restore = DeleteAnnotations((note.guid,)).apply(document)
+        >>> restore.apply(document).guids == (note.guid,)
+        True
+
+        """
+        scene = document.scene
+        # Core attaches entries at the end. Reattaching the suffix preserves
+        # the original order and the entry identities in the working document.
+        for entry in self.tail:
+            if entry.scene is scene:
+                scene.remove_annotation(entry)
+            scene.add_annotation_entry(entry)
+        if self.groups is not None:
+            setattr(scene, "annotation_groups", self.groups)
+        return self.deletion

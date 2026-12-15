@@ -263,6 +263,7 @@ class ViewerWindow(QMainWindow):
         self.scene_refreshed.connect(update_actions)
         self.selection_changed.connect(update_actions)
         self.item_selection_changed.connect(update_actions)
+        self.annotation_selection_changed.connect(update_actions)
         self.isolation_changed.connect(update_actions)
         self.render_mode_changed.connect(update_actions)
         self._viewport.distance_measurement_changed.connect(update_actions)

@@ -2300,12 +2300,14 @@ def test_annotations_panel_resolves_anchors_and_reopens_document(tmp_path):
 
         row = panel.topLevelItem(1)
         drawing = viewer._viewport._drawing
+        assert row.data(0, Qt.ItemDataRole.CheckStateRole) is None
         row.setText(0, "Span")
-        row.setCheckState(0, Qt.CheckState.Unchecked)
+        viewer.select_annotations((associative.guid,))
+        _menu_action(viewer, "Annotations", "Hide Selected").trigger()
         assert (associative.name, associative.show) == ("Span", False)
         assert viewer._viewport._drawing is drawing
         viewer.editor.undo()
-        assert row.checkState(0) == Qt.CheckState.Checked
+        assert associative.show
         viewer.editor.redo()
 
         label = SceneAnnotation(TextAnnotation("Pier", (1, 0, 0)), name="Pier label")
@@ -2324,7 +2326,7 @@ def test_annotations_panel_resolves_anchors_and_reopens_document(tmp_path):
         viewer.open_document(path)
         assert tuple(entry.guid for entry in viewer.scene.annotations) == (fixed.guid, associative.guid, label.guid)
         assert [panel.topLevelItem(i).text(0) for i in range(3)] == ["Fixed", "Span", "Pier label"]
-        assert panel.topLevelItem(1).checkState(0) == Qt.CheckState.Unchecked
+        assert not viewer.scene.annotation(associative.guid).show
         assert panel.topLevelItem(2).text(1) == "Pier"
     finally:
         viewer.window.close()
@@ -2336,7 +2338,11 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
     arrow = scene.add_annotation(ArrowAnnotation((0, 0, 0), (2, 0, 0)))
     dimension = scene.add_annotation(DistanceDimension(PointAnchor((0, 0, 0)), PointAnchor((3, 0, 0))))
     viewer = Viewer(SceneDocument(scene))
-    panel = viewer.window.findChild(QGroupBox, "viewerAnnotationSettings")
+    panel = viewer.window.findChild(QWidget, "viewerAnnotationSettings")
+    assert not isinstance(panel, QGroupBox)
+
+    def sections():
+        return [group.title() for group in panel.findChildren(QGroupBox)]
 
     def edit(name, text):
         field = panel.findChild(QLineEdit, f"annotation.{name}")
@@ -2347,7 +2353,9 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
         return field
 
     try:
+        assert sections() == []
         viewer.select_annotations((label.guid,))
+        assert sections() == ["Info", "Appearance", "Alignment"]
         assert panel.findChild(QLineEdit, "annotation.text").text() == "Pier"
         edit("text", "Column")
         edit("anchor", "[2, 1, 0]")
@@ -2366,6 +2374,7 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
         assert panel.findChild(QLabel, "annotationSettingsError").text()
 
         viewer.select_annotations((arrow.guid,))
+        assert sections() == ["Info", "Alignment"]
         assert panel.findChild(QLineEdit, "annotation.text") is None
         edit("end", "[0, 0, 0]")
         assert arrow.item.end == Point(2, 0, 0)
@@ -2373,6 +2382,7 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
         assert arrow.item.end == Point(2, 1, 0)
 
         viewer.select_annotations((dimension.guid,))
+        assert sections() == ["Info", "Precision", "Appearance", "Alignment"]
         edit("unit", "m")
         edit("precision", "3")
         edit("line_width", "5")
@@ -2407,7 +2417,7 @@ def test_annotation_settings_labels_grow_with_wrapped_text():
     window = viewer.window
     dock = next(dock for dock in window.findChildren(QDockWidget) if window.dockWidgetArea(dock) == Qt.DockWidgetArea.RightDockWidgetArea)
     viewer.select_annotations((entry.guid,))
-    settings = window.findChild(QGroupBox, "viewerAnnotationSettings")
+    settings = window.findChild(QWidget, "viewerAnnotationSettings")
     labels = [label for label in settings.findChildren(QLabel) if label.buddy() is not None]
     offset_label = next(label for label in labels if label.text() == "Line offset (scene units)")
 
@@ -2438,20 +2448,21 @@ def test_annotation_groups_undo_and_reopen(tmp_path, monkeypatch):
     viewer = Viewer(SceneDocument(scene))
     panel = viewer.window.findChild(QWidget, "viewerAnnotations")
     tree = panel.findChild(QTreeWidget, "viewerAnnotationTree")
-    button = panel.findChild(QPushButton, "groupSelectedAnnotations")
     monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Section A–A", True))
     try:
         tree.topLevelItem(0).setSelected(True)
         tree.topLevelItem(1).setSelected(True)
-        assert button.isEnabled()
-        button.click()
+        action = _menu_action(viewer, "Annotations", "Groups", "Group Selected…")
+        assert action.isEnabled()
+        action.trigger()
 
         (group,) = scene.annotation_groups
         header = tree.topLevelItem(0)
         assert header.text(0) == "Section A–A"
         assert header.isExpanded() and header.childCount() == 2
         assert header.child(0).text(0) == "Title"
-        assert header.child(1).checkState(0) == Qt.CheckState.Unchecked
+        assert header.data(0, Qt.ItemDataRole.CheckStateRole) is None
+        assert not second.show
         assert tree.topLevelItem(1).text(0) == "Arrow"
 
         drawing = viewer._viewport._drawing
@@ -2461,13 +2472,13 @@ def test_annotation_groups_undo_and_reopen(tmp_path, monkeypatch):
         assert viewer.selected_annotation_guids == (group.guid,)
         assert viewer._viewport._annotation_overlay._selected == {first.guid, second.guid}
         assert scene.visible_annotations == (first, third)
-        header.setCheckState(0, Qt.CheckState.Unchecked)
+        _menu_action(viewer, "Annotations", "Hide Selected").trigger()
         assert viewer._viewport._drawing is drawing
         assert scene.visible_annotations == (third,)
         assert not second.show
         assert not header.isExpanded()
         viewer.editor.undo()
-        assert header.checkState(0) == Qt.CheckState.Checked
+        assert scene.annotation_groups[0].show
         assert scene.visible_annotations == (first, third)
         viewer.editor.redo()
         assert scene.visible_annotations == (third,)
@@ -2619,7 +2630,10 @@ def test_native_annotations_are_composed_over_the_viewport(application):
         assert panel.selectedItems() == []
         composed()
 
-        panel.topLevelItem(1).setCheckState(0, Qt.CheckState.Unchecked)
+        hide = _menu_action(viewer, "Annotations", "Hide Selected")
+        viewer.select_annotations((arrow.guid,))
+        hide.trigger()
+        viewer.select_annotations(())
         assert not arrow.show
         for _ in range(10):
             without_arrow = composed()
@@ -2628,11 +2642,13 @@ def test_native_annotations_are_composed_over_the_viewport(application):
         else:
             pytest.fail("Hiding the arrow did not change the composed viewport.")
 
-        panel.topLevelItem(0).setCheckState(0, Qt.CheckState.Unchecked)
+        viewer.select_annotations((text.guid,))
+        hide.trigger()
         assert not text.show
         composed(red=False)
         viewer.editor.undo()
         assert text.show
+        viewer.select_annotations(())
         composed()
 
         if hasattr(scene, "annotation_groups"):
@@ -2640,19 +2656,15 @@ def test_native_annotations_are_composed_over_the_viewport(application):
             viewer.refresh_scene()
             notes = panel.topLevelItem(0)
             assert notes.text(0) == "Notes" and notes.childCount() == 2
-            notes.setCheckState(0, Qt.CheckState.Unchecked)
-            assert text.show
-            composed(red=False)
-            notes.setCheckState(0, Qt.CheckState.Checked)
-            assert not arrow.show
-            composed()
-
             QTest.mouseClick(panel.viewport(), Qt.MouseButton.LeftButton, pos=panel.visualItemRect(notes).center())
             assert viewer.selected_annotation_guids == (scene.annotation_groups[0].guid,)
             composed(highlighted=True)
-            notes.setCheckState(0, Qt.CheckState.Unchecked)
+            visibility = window.findChild(QCheckBox, "annotation.show")
+            visibility.click()
+            assert text.show
             composed(red=False)
-            notes.setCheckState(0, Qt.CheckState.Checked)
+            visibility.click()
+            assert not arrow.show
             composed(highlighted=True)
             viewer.select_annotations(())
             composed()
@@ -2938,6 +2950,130 @@ def _menu_action(viewer, *path):
     return next(action for action in menu.actions() if action.text() == path[-1])
 
 
+def test_annotations_menu_creates_and_edits_annotations(monkeypatch):
+    scene = Scene()
+    start = scene.add(Point(0, 0, 0), name="Start")
+    line = scene.add(Line((0, 0, 0), (8, 0, 0)), name="Span")
+    viewer = Viewer(SceneDocument(scene))
+
+    def accept_annotation(dialog):
+        if "Text" in dialog.windowTitle():
+            values = "North", "0, 1, 0"
+        else:
+            values = "0, 0, 0", "1, 2, 3"
+        for field, value in zip(dialog._inputs, values, strict=True):
+            field.setText(value)
+        dialog.accept()
+        return dialog.result()
+
+    def trigger(title):
+        action = _menu_action(viewer, "Annotations", title)
+        assert action.isEnabled()
+        action.trigger()
+
+    monkeypatch.setattr(QDialog, "exec", accept_annotation)
+    try:
+        assert not _menu_action(viewer, "Annotations", "Edit Settings…").isEnabled()
+        trigger("Add Text…")
+        trigger("Add Arrow…")
+        text, arrow = scene.annotations
+        assert text.item.text == "North" and text.item.anchor == Point(0, 1, 0)
+        assert arrow.item.end == Point(1, 2, 3)
+
+        monkeypatch.setattr(QInputDialog, "getItem", lambda parent, title, label, choices, *, current, editable: (choices[current], True))
+        monkeypatch.setattr(QInputDialog, "getDouble", lambda *args: (0.75, True))
+        trigger("Add Associative Distance Dimension…")
+        dimension = scene.annotations[-1]
+        assert dimension.item.start.object_guid == start.guid
+        assert dimension.item.end.object_guid == line.guid and dimension.item.end.parameter == 0.75
+        assert dimension.item.distance(scene) == 6
+        viewer.editor.execute(SetObjectAttribute("transformation", {start.guid: Translation.from_vector([1, 0, 0])}))
+        assert dimension.item.distance(scene) == 5
+
+        dock = viewer.window.findChild(QDockWidget, "viewer.scene")
+        dock.hide()
+        trigger("Edit Settings…")
+        assert not dock.isHidden()
+        assert dock.findChild(QTabWidget, "viewerSidebarTabs").currentWidget().objectName() == "viewerAnnotations"
+        monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Measured span", True))
+        trigger("Rename…")
+        assert dimension.name == "Measured span"
+
+        text.show = False
+        trigger("Select All")
+        assert viewer.selected_annotation_guids == (text.guid, arrow.guid, dimension.guid)
+        trigger("Hide Selected")
+        assert all(not entry.show for entry in scene.annotations)
+        viewer.editor.undo()
+        assert not text.show and arrow.show and dimension.show
+        trigger("Clear Selection")
+        assert viewer.selected_annotation_guids == ()
+        assert not _menu_action(viewer, "Annotations", "Hide Selected").isEnabled()
+
+        viewer.select_annotations((arrow.guid,))
+        trigger("Delete Selected Annotations")
+        assert scene.annotations == (text, dimension)
+        viewer.editor.undo()
+        assert scene.annotations == (text, arrow, dimension)
+        viewer.editor.redo()
+        assert scene.annotations == (text, dimension)
+    finally:
+        viewer.window.close()
+
+
+def test_annotations_menu_manages_groups(monkeypatch):
+    if not hasattr(Scene, "annotation_groups"):
+        pytest.skip("This check needs a Core checkout with annotation groups.")
+
+    scene = Scene()
+    first = scene.add_annotation(TextAnnotation("First", (0, 0, 0)))
+    second = scene.add_annotation(TextAnnotation("Second", (1, 0, 0)))
+    third = scene.add_annotation(TextAnnotation("Third", (2, 0, 0)))
+    viewer = Viewer(SceneDocument(scene))
+
+    def trigger(title):
+        action = _menu_action(viewer, "Annotations", "Groups", title)
+        assert action.isEnabled()
+        action.trigger()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Notes", True))
+    try:
+        viewer.select_annotations((first.guid, second.guid))
+        trigger("Group Selected…")
+        (group,) = scene.annotation_groups
+        assert group.members == (first.guid, second.guid)
+        viewer.select_annotations((third.guid,))
+        monkeypatch.setattr(QInputDialog, "getItem", lambda *args, **kwargs: ("Notes", True))
+        trigger("Move to Group…")
+        assert scene.annotation_groups[0].members == (first.guid, second.guid, third.guid)
+        trigger("Remove from Group")
+        assert scene.annotation_groups[0].members == (first.guid, second.guid)
+
+        viewer.select_annotations((first.guid,))
+        _menu_action(viewer, "Annotations", "Delete Selected Annotations").trigger()
+        assert scene.annotations == (second, third)
+        assert scene.annotation_groups[0].members == (second.guid,)
+        viewer.editor.undo()
+        assert scene.annotations == (first, second, third)
+        assert scene.annotation_groups == (group,)
+
+        viewer.select_annotations((group.guid,))
+        _menu_action(viewer, "Annotations", "Hide Selected").trigger()
+        assert scene.visible_annotations == (third,)
+        _menu_action(viewer, "Annotations", "Show Selected").trigger()
+        assert scene.visible_annotations == (first, second, third)
+        trigger("Collapse All Groups")
+        tree = viewer.window.findChild(QTreeWidget, "viewerAnnotationTree")
+        assert not tree.topLevelItem(0).isExpanded()
+        trigger("Expand All Groups")
+        assert tree.topLevelItem(0).isExpanded()
+        trigger("Ungroup")
+        assert scene.annotation_groups == ()
+        assert scene.annotations == (first, second, third)
+    finally:
+        viewer.window.close()
+
+
 def test_native_analysis_menu_measures_scene_geometry(application, monkeypatch, tmp_path):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
@@ -3061,13 +3197,14 @@ def test_native_analysis_menu_measures_scene_geometry(application, monkeypatch, 
         distance_action.trigger()
         assert not distance_action.isChecked() and prompt.isHidden() and overlay.isHidden()
 
-        fixed_action = _menu_action(viewer, "Analysis", "Add Fixed Distance Dimension")
+        fixed_action = _menu_action(viewer, "Annotations", "Add Fixed Distance Dimension")
         fixed_action.trigger()
         assert not distance_action.isChecked()
         click(1, 1.5, 2)
         click(3, 4, 0)
         assert prompt.isHidden() and overlay.isHidden()
         (entry,) = viewer.scene.annotations
+        assert viewer.selected_annotation_guids == (entry.guid,)
         assert isinstance(entry.item, DistanceDimension)
         assert isinstance(entry.item.start, PointAnchor) and isinstance(entry.item.end, PointAnchor)
         assert entry.item.distance() == pytest.approx(3.7749172)

@@ -51,6 +51,7 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
 | Data | Export, Export Selected, Import, and geometry creation. |
 | Scene | Export, Export Selected, Add Group, and Add Object. |
+| Annotations | Open the tab, add text, arrows and dimensions, edit settings, select, show, hide, delete, and manage groups. |
 | Analysis | Measure Distance, Add Fixed Distance Dimension, Measure Area, and Measure Volume. |
 
 ## Views and display modes

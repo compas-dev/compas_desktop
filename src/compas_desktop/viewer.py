@@ -888,7 +888,7 @@ class Viewer:
         self._viewport.measure_distance(self._add_distance_dimension)
 
     def _add_distance_dimension(self, start: "WorldPoint", end: "WorldPoint") -> None:
-        """Create a dimension with fixed anchors at the two measured points.
+        """Create and select a dimension with fixed anchors at the measured points.
 
         Parameters
         ----------
@@ -901,7 +901,9 @@ class Viewer:
 
         """
         item = DistanceDimension(PointAnchor(start), PointAnchor(end))
-        self.add_annotation(SceneAnnotation(item, name="Distance dimension", style=DimensionStyle(label_offset=18)))
+        entry = SceneAnnotation(item, name="Distance dimension", style=DimensionStyle(label_offset=18))
+        self.add_annotation(entry)
+        self.select_annotations((entry.guid,))
 
     def fit_scene(self) -> None:
         """Frame the displayed scene geometry.
