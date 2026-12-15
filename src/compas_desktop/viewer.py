@@ -229,7 +229,7 @@ class Viewer:
         Returns
         -------
         RenderMode
-            The current Wireframe, Flat Color, Lit, or Ghosted setting.
+            The current Wireframe, Flat Color, Shaded, or Ghosted setting.
 
         Examples
         --------

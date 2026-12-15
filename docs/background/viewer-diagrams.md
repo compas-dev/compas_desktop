@@ -151,7 +151,7 @@ sequenceDiagram
     VP-->>Qt: Return from paintGL()
 ```
 
-Qt schedules paints. Camera moves and highlight changes can reuse the existing GPU buffers. Scene drawing and grid changes can queue a fresh upload. Lit and Flat Color share the same geometry. Ghosted draws the guides and blends translucent scene primitives in depth order. The viewport releases GPU resources with its context current when the window closes or Qt destroys the context. [Viewport](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/desktop/viewport.py) · [OpenGL renderer](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/opengl_renderer.py)
+Qt schedules paints. Camera moves and highlight changes can reuse the existing GPU buffers. Scene drawing and grid changes can queue a fresh upload. Shaded and Flat Color share the same geometry. Ghosted draws the guides and blends translucent scene primitives in depth order. The viewport releases GPU resources with its context current when the window closes or Qt destroys the context. [Viewport](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/desktop/viewport.py) · [OpenGL renderer](https://github.com/compas-dev/compas_desktop/blob/main/src/compas_desktop/rendering/opengl_renderer.py)
 
 ## Picking and selection
 

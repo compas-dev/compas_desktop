@@ -3320,6 +3320,7 @@ def test_flat_menu_dividers_and_render_mode_checks_follow_viewer_state():
         shortcuts = {action.text(): action.shortcut().toString() for action in entries if not action.shortcut().isEmpty()}
         assert shortcuts == {"Perspective": "1", "Top": "2", "Front": "3", "Right": "4", "Fit Scene": "H", "Focus Selected": "F"}
         modes = {mode: _menu_action(viewer, "View", mode.value) for mode in RenderMode}
+        assert modes[RenderMode.LIT].text() == "Shaded"
         assert all(action.isCheckable() for action in modes.values())
         assert [mode for mode, action in modes.items() if action.isChecked()] == [RenderMode.FLAT]
         modes[RenderMode.WIREFRAME].trigger()
@@ -3345,13 +3346,17 @@ def test_native_render_modes_change_pixels_and_wireframe_pick_targets(applicatio
     window.show()
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        lit = viewport.grabFramebuffer()
-        red = lit.pixelColor(lit.rect().center()).red()
-        assert 0 < red < 255
-
+        shaded_action = _menu_action(viewer, "View", "Shaded")
+        assert shaded_action.isChecked()
         _menu_action(viewer, "View", "Flat Color").trigger()
         flat = viewport.grabFramebuffer()
         assert flat.pixelColor(flat.rect().center()).getRgb()[:3] == (255, 0, 0)
+
+        shaded_action.trigger()
+        assert shaded_action.isChecked()
+        shaded = viewport.grabFramebuffer()
+        red = shaded.pixelColor(shaded.rect().center()).red()
+        assert 0 < red < 255
 
         _menu_action(viewer, "View", "Wireframe").trigger()
         wireframe = viewport.grabFramebuffer()

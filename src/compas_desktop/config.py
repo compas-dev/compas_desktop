@@ -17,14 +17,14 @@ class RenderMode(StrEnum):
 
     Examples
     --------
-    >>> RenderMode("Wireframe") is RenderMode.WIREFRAME
+    >>> RenderMode("Shaded") is RenderMode.LIT
     True
 
     """
 
     WIREFRAME = "Wireframe"
     FLAT = "Flat Color"
-    LIT = "Lit"
+    LIT = "Shaded"
     GHOSTED = "Ghosted"
 
 
