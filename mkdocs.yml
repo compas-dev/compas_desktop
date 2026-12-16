@@ -3,6 +3,12 @@ site_description: User guide, examples, and API reference for the COMPAS Desktop
 repo_name: compas-dev/compas_desktop
 repo_url: https://github.com/compas-dev/compas_desktop
 
+exclude_docs: |
+  __pycache__/
+
+extra_css:
+  - stylesheets/examples.css
+
 validation:
   links:
     anchors: warn
@@ -96,9 +102,19 @@ nav:
       - Display Settings: getting-started/display-settings.md
   - Examples:
       - Overview: examples/index.md
-      - First Scene: examples/first-scene.md
-      - Analytic Solids: examples/analytic-solids.md
-      - Custom Layout: examples/custom-layout.md
+      - Hello World: examples/hello-world.md
+      - Working with Scene Objects: examples/first-scene.md
+      - Working with Data: examples/working-with-data.md
+      - Working with Annotations: examples/working-with-annotations.md
+      - Documents: examples/documents.md
+      - Exports: examples/exports.md
+      - Custom UI: examples/custom-layout.md
+      - Geometry Examples:
+          - Mixed Geometry: examples/mixed-geometry.md
+          - Analytic Solids: examples/analytic-solids.md
+          - Boundary Representations: examples/boundary-representations.md
+          - Graphs: examples/graphs.md
+          - Volumetric Meshes: examples/volumetric-meshes.md
   - Reference:
       - Overview: reference/index.md
       - compas_desktop: reference/compas_desktop.md

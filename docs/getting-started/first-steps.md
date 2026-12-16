@@ -11,13 +11,13 @@ Use `uv run python -m compas_desktop --bare` for a viewport without the standard
 
 ## Run from Python
 
-The [first scene example](../examples/first-scene.md) creates two placements of one analytic box. It wraps the Core scene in a [SceneDocument][compas_desktop.SceneDocument] and opens it with a [Viewer][compas_desktop.Viewer].
+[Hello World](../examples/hello-world.md) adds one box to a Core scene, wraps the scene in a [SceneDocument][compas_desktop.SceneDocument], and opens it with a [Viewer][compas_desktop.Viewer].
 
 ```sh
-uv run python docs/examples/first_scene.py
+uv run python docs/examples/hello_world.py
 ```
 
-Try [the example scripts](../examples/index.md) for a mixed scene and an application-owned layout.
+Follow [the example series](../examples/index.md) to work with scene objects, data, annotations, and documents, then build a custom UI.
 
 ## Navigation and selection
 

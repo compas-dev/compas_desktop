@@ -1,13 +1,17 @@
-# Custom Layout
+# Custom UI
 
-The masonry example uses shared block geometry, a custom inventory panel, and a **Wall Elevation** action. Its extension registers the menu, toolbar, and sidebar layout and reuses the standard **Fit Scene** action.
+Build a masonry Viewer with a **Wall** menu, toolbar, and inventory panel.
 
-```sh
+```sh {.example-code}
 uv run python docs/examples/masonry_viewer.py
 ```
 
-Read [How an extension works](../background/architecture.md#how-an-extension-works) for the roles of the extension, registry, and layout.
+![Masonry Viewer in elevation with its custom toolbar and Wall Inventory panel](images/custom-layout.png)
 
-```{.python}
+Choose **Wall → Wall Elevation** or click its toolbar icon. Both controls run the same action and frame the wall from the front. The left panel shows the number of blocks.
+
+`MasonryExtension` registers the **Wall Elevation** action and the inventory panel. `MasonryUI` places them and reuses the standard **Fit Scene** action. The script then builds a wall with shared block geometry and opens the Viewer. See [How an extension works](../background/architecture.md#how-an-extension-works) for the roles of the extension, registry, and layout.
+
+```{.python .example-code}
 --8<-- "docs/examples/masonry_viewer.py"
 ```

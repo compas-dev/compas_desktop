@@ -76,7 +76,7 @@ Use **Annotations → Add Text…** or **Add Arrow…** to enter coordinates. Ch
 
 From Python, attach text, arrows, or dimensions to a Core Scene with `scene.add_annotation()` before opening Desktop. In the open Viewer, use `viewer.add_annotation(entry)` with a Core `SceneAnnotation` to record an undoable edit. An associative dimension created with a Core `ComponentAnchor` follows its referenced scene occurrence. The sidebar reports unresolved dimensions. Save the scene as a `.compasscene` archive to reopen the annotations and their authored settings.
 
-Run the Python example to open the Annotations tab with a text label, an arrow, and both dimension types.
+The [annotations example](../examples/working-with-annotations.md) opens the tab with a text label, an arrow, and both dimension types.
 
 ```sh
 uv run python docs/examples/annotations.py

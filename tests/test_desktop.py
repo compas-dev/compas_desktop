@@ -145,10 +145,6 @@ from compas_desktop.standard import register_sidebar_actions
 from compas_desktop.standard.geometry_dialog import GeometryDialog
 from compas_desktop.theme import DARK_THEME
 from compas_desktop.theme import LIGHT_THEME
-from docs.examples.first_scene import build_viewer
-from docs.examples.masonry_viewer import MasonryExtension
-from docs.examples.masonry_viewer import MasonryUI
-from docs.examples.masonry_viewer import wall
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -164,8 +160,9 @@ def application():
         yield app
 
 
-def test_first_scene_tutorial_shares_data_across_placements(tmp_path):
-    viewer = build_viewer()
+def test_first_scene_tutorial_shares_data_across_placements(tmp_path, example_viewer_call):
+    launch = example_viewer_call("first_scene")
+    viewer = Viewer(*launch.args, **launch.kwargs)
     try:
         first, second = viewer.scene.objects
         assert isinstance(first, BoxObject) and first.show_vertices
@@ -186,9 +183,9 @@ def test_first_scene_tutorial_shares_data_across_placements(tmp_path):
         viewer.window.close()
 
 
-def test_default_scene_panel_tracks_editor_and_edit_menu():
-    scene = wall()
-    viewer = Viewer(SceneDocument(scene))
+def test_default_scene_panel_tracks_editor_and_edit_menu(masonry_document):
+    scene = masonry_document.scene
+    viewer = Viewer(masonry_document)
     window = viewer._window
     panel = window.findChild(QTreeWidget, "viewerSceneTree")
     assert panel.topLevelItemCount() == len(scene.objects)
@@ -453,12 +450,12 @@ def test_scene_visibility_controls_update_and_save_the_scene(tmp_path):
         viewer.window.close()
 
 
-def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypatch):
-    scene = wall()
+def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypatch, masonry_document):
+    scene = masonry_document.scene
     first, second = scene.objects[:2]
     previous_colors = (first.color.hex, second.color.hex)
     second.show = False
-    viewer = Viewer(SceneDocument(scene))
+    viewer = Viewer(masonry_document)
     try:
         viewer.select_objects((first.guid, second.guid))
         panel = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
@@ -594,7 +591,7 @@ def test_transformation_matrix_handles_non_affine_placements(monkeypatch):
         viewer.window.close()
 
 
-def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path, monkeypatch):
+def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path, monkeypatch, masonry_document):
     def update_spacing(target, value):
         if value <= 0:
             raise ValueError("Spacing must be positive.")
@@ -605,7 +602,7 @@ def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path,
         __scene_state_fields__ = (SceneStateField("spacing", float, editable=True, update=update_spacing),)
         spacing = 1.0
 
-    scene = wall()
+    scene = masonry_document.scene
     block = scene.objects[0]
     extension = scene.add_object(WallObject(item=block.item))
     block.face_color[0] = Color.blue()
@@ -697,7 +694,7 @@ def test_app_can_place_an_action_and_run_it_from_python():
     window.close()
 
 
-def test_viewer_uses_registered_scene_operation_at_startup_and_refresh():
+def test_viewer_uses_registered_scene_operation_at_startup_and_refresh(masonry_document):
     class WallObject(MeshObject):
         pass
 
@@ -709,7 +706,7 @@ def test_viewer_uses_registered_scene_operation_at_startup_and_refresh():
 
     register_scene_operation("ViewerPrototype", WallObject, "draw", draw_wall)
 
-    source = wall().objects[0]
+    source = masonry_document.scene.objects[0]
     scene = Scene(context="ViewerPrototype")
     obj = WallObject(item=source.item, name="Wall")
     scene.add_object(obj)
@@ -725,19 +722,20 @@ def test_viewer_uses_registered_scene_operation_at_startup_and_refresh():
     viewer._window.close()
 
 
-def test_example_has_custom_controls_and_reuses_fit_scene():
-    viewer = Viewer(SceneDocument(wall()), extensions=[MasonryExtension(), MasonryUI()])
+def test_example_has_custom_controls_and_reuses_fit_scene(masonry_example):
+    viewer = Viewer(*masonry_example.args, **masonry_example.kwargs)
     window = viewer._window
     assert [action.text() for action in window.findChild(QToolBar).actions()] == ["Wall Elevation", "Fit Scene"]
     assert [dock.windowTitle() for dock in window.findChildren(QDockWidget)] == ["Wall Inventory"]
-    assert window.findChild(QMenuBar) is None
+    _menu_action(viewer, "Wall", "Wall Elevation").trigger()
+    assert viewer.view is View.FRONT
     window.close()
 
 
-def test_open_action_replaces_document_and_updates_scene_panel(tmp_path, monkeypatch):
+def test_open_action_replaces_document_and_updates_scene_panel(tmp_path, monkeypatch, masonry_document):
     initial = Scene(name="Initial", context="ViewerPrototype")
     path = tmp_path / "wall.compasscene"
-    SceneFileStore().save(SceneDocument(wall()), path)
+    SceneFileStore().save(masonry_document, path)
     config = ViewerConfig(window=WindowConfig(width=900, height=540))
     viewer = Viewer(SceneDocument(initial), config=config)
     assert viewer.window.width() == 900
@@ -781,16 +779,16 @@ def _shows_clay(pixels):
 
 
 @pytest.mark.parametrize("profile", ["bare", "standard", "masonry"])
-def test_native_viewport_draws_and_changes_view(profile, application):
+def test_native_viewport_draws_and_changes_view(profile, application, masonry_example):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
-    scene = wall()
-    scene.objects[0].color = Color.from_hex("#DD6622")
-    extensions = {"bare": (), "standard": None, "masonry": (MasonryExtension(), MasonryUI())}[profile]
+    document = masonry_example.args[0]
+    document.scene.objects[0].color = Color.from_hex("#DD6622")
+    extensions = {"bare": (), "standard": None, "masonry": masonry_example.kwargs["extensions"]}[profile]
     background = (0.12, 0.18, 0.32)
     config = ViewerConfig(viewport=ViewportConfig(background=background))
-    viewer = Viewer(SceneDocument(scene), config=config, extensions=extensions)
+    viewer = Viewer(document, config=config, extensions=extensions)
     window = viewer._window
     viewport = window.findChild(QOpenGLWidget)
     window.show()
@@ -1438,18 +1436,16 @@ def test_native_box_vertex_visibility_occlusion_and_archive(application, tmp_pat
         window.close()
 
 
-def test_native_brep_shading_trim_picking_and_reopen(application, tmp_path):
+def test_native_brep_shading_trim_picking_and_reopen(application, tmp_path, example_viewer_call):
     """Verify shading, topology controls, and persistence in the native viewport."""
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
     pytest.importorskip("compas_occ")
     pytest.importorskip("OCC.Core.BRep")
-    from docs.examples.breps import brep_scene
-
-    scene = brep_scene()
-    solid, trimmed = scene.objects
+    document = example_viewer_call("breps").args[0]
+    solid, trimmed = document.scene.objects
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False))
-    viewer = Viewer(SceneDocument(scene), config=config, store=SceneFileStore(brep_backend="occ"))
+    viewer = Viewer(document, config=config, store=SceneFileStore(brep_backend="occ"))
     window = viewer.window
     viewport = viewer._viewport
     window.show()
@@ -2255,11 +2251,11 @@ def test_native_mesh_subset_draws_and_picks_edges_and_vertices(application):
         window.close()
 
 
-def test_native_scene_sidebar_width_split_and_scroll(application):
+def test_native_scene_sidebar_width_split_and_scroll(application, masonry_document):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop.")
 
-    viewer = Viewer(SceneDocument(wall()), config=ViewerConfig(window=WindowConfig(height=480)))
+    viewer = Viewer(masonry_document, config=ViewerConfig(window=WindowConfig(height=480)))
     window = viewer.window
     dock = window.findChild(QDockWidget, "viewer.scene")
     tree = dock.findChild(QTreeWidget, "viewerSceneTree")
@@ -3487,8 +3483,8 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
         window.close()
 
 
-def test_theme_switch_updates_toolbar_and_native_menu_icons():
-    viewer = Viewer(SceneDocument(wall()), config=ViewerConfig(appearance="light"))
+def test_theme_switch_updates_toolbar_and_native_menu_icons(masonry_document):
+    viewer = Viewer(masonry_document, config=ViewerConfig(appearance="light"))
     toolbar = viewer.window.findChild(QToolBar)
     toolbar_action = toolbar.actions()[0]
     menu_action = _menu_action(viewer, "File", "Open Document…")
@@ -3690,11 +3686,11 @@ def test_native_scene_tree_geometry_icons_and_group_disclosure(application):
         window.close()
 
 
-def test_native_toolbar_uses_matching_background_and_icon_colors(application):
+def test_native_toolbar_uses_matching_background_and_icon_colors(application, masonry_document):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a composed native desktop window.")
 
-    viewer = Viewer(SceneDocument(wall()))
+    viewer = Viewer(masonry_document)
     window = viewer.window
     toolbar = window.findChild(QToolBar, "viewerTools")
     button = toolbar.widgetForAction(toolbar.actions()[0])
@@ -3724,8 +3720,8 @@ def test_native_toolbar_uses_matching_background_and_icon_colors(application):
         window.close()
 
 
-def test_document_actions_save_and_confirm_replacement(tmp_path, monkeypatch):
-    viewer = Viewer(SceneDocument(wall()))
+def test_document_actions_save_and_confirm_replacement(tmp_path, monkeypatch, masonry_document):
+    viewer = Viewer(masonry_document)
     path = tmp_path / "wall.compasscene"
     try:
         monkeypatch.setattr(QFileDialog, "exec", lambda dialog: QDialog.DialogCode.Accepted)
@@ -3850,8 +3846,8 @@ def test_document_history_menu_rewinds_and_fast_forwards(monkeypatch, tmp_path):
         viewer.window.close()
 
 
-def test_settings_actions_commit_dialog_values_and_cancel(monkeypatch):
-    viewer = Viewer(SceneDocument(wall()), config=ViewerConfig(appearance="light"))
+def test_settings_actions_commit_dialog_values_and_cancel(monkeypatch, masonry_document):
+    viewer = Viewer(masonry_document, config=ViewerConfig(appearance="light"))
     original_camera = viewer.camera_settings
     camera_action = _menu_action(viewer, "View", "Camera Settings…")
     camera_view = View.PERSPECTIVE

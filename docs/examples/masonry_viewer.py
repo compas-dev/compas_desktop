@@ -1,4 +1,4 @@
-"""Build a purpose-specific Viewer with a wall inventory and its own layout."""
+"""Build a masonry Viewer with a custom layout and wall inventory."""
 
 from PySide6.QtWidgets import QLabel
 
@@ -12,6 +12,7 @@ from compas_desktop import Viewer
 from compas_desktop.assets import icon_resource
 from compas_desktop.extensions import Action
 from compas_desktop.extensions import ExtensionRegistry
+from compas_desktop.extensions import Menu
 from compas_desktop.extensions import Panel
 from compas_desktop.extensions import WindowLayout
 from compas_desktop.standard import register_view_actions
@@ -52,7 +53,9 @@ def inventory(viewer: Viewer) -> QLabel:
     >>> label = inventory(viewer)  # doctest: +SKIP
 
     """
-    label = QLabel(f"Mesh blocks in this wall: {len(viewer.scene.objects)}")
+    label = QLabel(
+        f"Mesh blocks in this wall: {len(viewer.scene.objects)}",
+    )
     label.setMargin(12)
     return label
 
@@ -85,8 +88,17 @@ class MasonryExtension:
         True
 
         """
-        registry.add_action(Action("masonry.elevation", "Wall Elevation", inspect_elevation, icon_resource("front")))
-        registry.add_panel(Panel("masonry.inventory", "Wall Inventory", inventory))
+        registry.add_action(
+            Action(
+                "masonry.elevation",
+                "Wall Elevation",
+                inspect_elevation,
+                icon_resource("front"),
+            ),
+        )
+        registry.add_panel(
+            Panel("masonry.inventory", "Wall Inventory", inventory),
+        )
 
 
 class MasonryUI:
@@ -103,7 +115,7 @@ class MasonryUI:
     """
 
     def register(self, registry: ExtensionRegistry) -> None:
-        """Place the wall controls in the toolbar and left sidebar.
+        """Place the wall controls in the menu, toolbar, and sidebar.
 
         Parameters
         ----------
@@ -123,36 +135,37 @@ class MasonryUI:
         registry.set_layout(
             WindowLayout(
                 title="Masonry Viewer Example",
+                menus=(
+                    Menu(
+                        "Wall",
+                        ("masonry.elevation", "viewer.fit"),
+                    ),
+                ),
                 toolbar=("masonry.elevation", "viewer.fit"),
                 left_panel="masonry.inventory",
             )
         )
 
 
-def wall() -> Scene:
-    """Make a small wall with shared masonry block geometry.
+scene = Scene(context="ViewerPrototype")
+mesh = Box(0.96, 0.42, 0.44).to_polygonal_surface().to_mesh()
+colors = (
+    Color.from_hex("#B87960"),
+    Color.from_hex("#9E5945"),
+    Color.from_hex("#C19067"),
+)
+for row in range(3):
+    for column in range(4):
+        block = scene.add(
+            mesh,
+            name=f"Block {row * 4 + column + 1}",
+            color=colors[(row + column) % len(colors)],
+        )
+        block.transformation = Translation.from_vector(
+            [column + 0.5 * (row % 2), 0, row * 0.48],
+        )
 
-    Returns
-    -------
-    Scene
-        A Core scene containing the sample masonry wall.
-
-    Examples
-    --------
-    >>> document = SceneDocument(wall())
-    >>> bool(document.scene.objects)
-    True
-
-    """
-    scene = Scene(context="ViewerPrototype")
-    mesh = Box(0.96, 0.42, 0.44).to_polygonal_surface().to_mesh()
-    colors = (Color.from_hex("#B87960"), Color.from_hex("#9E5945"), Color.from_hex("#C19067"))
-    for row in range(3):
-        for column in range(4):
-            block = scene.add(mesh, name=f"Block {row * 4 + column + 1}", color=colors[(row + column) % len(colors)])
-            block.transformation = Translation.from_vector([column + 0.5 * (row % 2), 0, row * 0.48])
-    return scene
-
-
-if __name__ == "__main__":
-    Viewer(SceneDocument(wall()), extensions=(MasonryExtension(), MasonryUI())).show()
+Viewer(
+    SceneDocument(scene),
+    extensions=(MasonryExtension(), MasonryUI()),
+).show()

@@ -1,15 +1,15 @@
-# First Scene
+# Working with Scene Objects
 
-The tutorial creates an analytic box in Core and places it twice with independent display settings. `SceneDocument` gives the Viewer the scene and its shared item store.
+Each call to `scene.add()` creates a scene object with its own name, placement, and display settings. This example adds the same analytic box twice and moves the second placement along X.
 
-```sh
+```sh {.example-code}
 uv run python docs/examples/first_scene.py
 ```
 
-1. Open **Scene** and select either box to inspect its own settings. The original placement displays its vertices.
-2. Open **Data** and select **Shared box**. Both placements highlight because they use the same data item.
-3. Save the scene with **File → Save Document As**. When you reopen the archive, both objects still use the same box data.
+![Two box placements with the original selected and its scene settings open](images/first-scene.png)
 
-```{.python}
+In **Scene**, select either box to inspect its settings. The original placement displays its vertices. Edit its **Translation** or **Base color** in the settings below the tree to see how placement and presentation apply to one scene object.
+
+```{.python .example-code}
 --8<-- "docs/examples/first_scene.py"
 ```

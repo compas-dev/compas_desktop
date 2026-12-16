@@ -65,7 +65,6 @@ from compas_desktop.rendering import SceneRenderer
 from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.rendering.viewport_helpers import grid_vertices
 from compas_desktop.theme import LIGHT_THEME
-from docs.examples.masonry_viewer import wall
 
 
 def test_mesh_conversion_keeps_occurrence_placement_and_visibility():
@@ -256,8 +255,8 @@ def test_desktop_and_core_resolve_the_same_registered_handler():
 
 
 @pytest.mark.parametrize("example", ["bundled", "masonry"])
-def test_wireframe_sample_boxes_draw_their_twelve_original_edges(example):
-    scene = _example_document().scene if example == "bundled" else wall()
+def test_wireframe_sample_boxes_draw_their_twelve_original_edges(example, masonry_document):
+    scene = _example_document().scene if example == "bundled" else masonry_document.scene
     boxes = [obj for obj in scene.objects if isinstance(obj, MeshObject)]
     assert boxes
     drawing = SceneRenderer().draw(scene, include=frozenset(obj.guid for obj in boxes), wireframe=True)

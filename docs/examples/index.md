@@ -1,13 +1,23 @@
 # Examples
 
-Run these scripts from the Viewer checkout in the environment described in [Installation](../getting-started/installation.md).
+Work through the seven lessons in order. Each script runs on its own from the Viewer checkout after [installation](../getting-started/installation.md).
 
-| Script | What to explore |
+| Lesson | What you build |
 | --- | --- |
-| `docs/examples/first_scene.py` | [First Scene](first-scene.md), an end-to-end tutorial with shared box data. |
-| `docs/examples/viewer.py` | Mixed geometry, object settings, and the standard Scene and Data tabs. |
-| `docs/examples/shapes.py` | Analytic solids, geometric edges, and box vertices. See [Analytic Solids](analytic-solids.md). |
-| `docs/examples/breps.py` | A capped cylinder and a trimmed face using the COMPAS OCC backend. |
-| `docs/examples/graphs.py` | Graph nodes and edges with independent display settings. |
-| `docs/examples/volmeshes.py` | Volumetric cells and their unique faces, edges, and vertices. |
-| `docs/examples/masonry_viewer.py` | A wall inventory and an application-owned toolbar and menu. See [Custom Layout](custom-layout.md). |
+| [Hello World](hello-world.md) | A window with one box. |
+| [Working with Scene Objects](first-scene.md) | Two placements with independent names, colors, and positions. |
+| [Working with Data](working-with-data.md) | A shared box and an unplaced point in the Data tab. |
+| [Working with Annotations](working-with-annotations.md) | Text, an arrow, and fixed and associative dimensions. |
+| [Documents](documents.md) | A working scene that you save and reopen. |
+| [Exports](exports.md) | A full scene export, a glTF of the selection, and a data export. |
+| [Custom UI](custom-layout.md) | A masonry viewer with its own menu, toolbar, and inventory panel. |
+
+## Geometry examples
+
+| Example | What to explore |
+| --- | --- |
+| [Mixed Geometry](mixed-geometry.md) | Curves, surfaces, a mesh, and reference geometry. |
+| [Analytic Solids](analytic-solids.md) | Analytic solids, geometric edges, and box vertices. |
+| [Boundary Representations](boundary-representations.md) | A capped cylinder and a trimmed face using the optional COMPAS OCC backend. |
+| [Graphs](graphs.md) | Graph nodes and edges with independent display settings. |
+| [Volumetric Meshes](volumetric-meshes.md) | Volumetric cells and their unique faces, edges, and vertices. |

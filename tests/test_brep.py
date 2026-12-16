@@ -33,12 +33,10 @@ def test_capped_brep_has_smooth_sides_and_sharp_rims():
     assert np.any(np.linalg.norm(normals[:, 0] - normals[:, 1], axis=1) > 0.01)
 
 
-def test_brep_archive_preserves_trimmed_topology_and_legacy_binding(tmp_path):
+def test_brep_archive_preserves_trimmed_topology_and_legacy_binding(tmp_path, example_viewer_call):
     pytest.importorskip("compas_occ")
     pytest.importorskip("OCC.Core.BRep")
-    from docs.examples.breps import brep_scene
-
-    scene = brep_scene()
+    scene = example_viewer_call("breps").args[0].scene
     _, trimmed = scene.objects
     legacy = scene.add_object(GeometryObject(item=trimmed.brep, show=False))
     trimmed.show_edges = True
