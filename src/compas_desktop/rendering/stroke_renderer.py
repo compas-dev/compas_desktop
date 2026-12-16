@@ -16,6 +16,7 @@ from compas.scene import PolylineObject
 from compas.scene import SceneObject
 
 from .point_renderer import point_component
+from .scene_colors import channel_color
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
@@ -46,7 +47,7 @@ def stroke_component(target: SceneObject, points: Iterable[Point], width: float,
     --------
     >>> from compas.geometry import Line
     >>> target = LineObject(Line([0, 0, 0], [1, 0, 0]), stroke_width=2)
-    >>> stroke_component(target, target.line, target.stroke_width).rows.shape
+    >>> stroke_component(target, target.line, target.stroke_width, color=channel_color(target, "stroke_color")).rows.shape
     (2, 6)
 
     """
@@ -78,7 +79,7 @@ def draw_line(target: LineObject) -> ObjectDrawing:
     2.0
 
     """
-    stroke = stroke_component(target, target.line, target.stroke_width)
+    stroke = stroke_component(target, target.line, target.stroke_width, color=channel_color(target, "stroke_color"))
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (stroke,), snap_points=(stroke.rows[:, :3],))
 
 
@@ -104,7 +105,7 @@ def draw_polyline(target: PolylineObject) -> ObjectDrawing:
 
     """
     points = target.polyline.points
-    components = (stroke_component(target, points, target.stroke_width),) if len(points) >= 2 else ()
+    components = (stroke_component(target, points, target.stroke_width, color=channel_color(target, "stroke_color")),) if len(points) >= 2 else ()
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), components, snap_points=tuple(batch.rows[:, :3] for batch in components))
 
 
@@ -219,10 +220,10 @@ def _draw_sampled_curve(target: CurveObject | ArcObject | HyperbolaObject | Para
     """
     components = []
     if show_stroke and len(points) > 1:
-        components.append(stroke_component(target, points, target.stroke_width))
+        components.append(stroke_component(target, points, target.stroke_width, color=channel_color(target, "stroke_color")))
     if target.show_endpoints and points:
         start, end = points[0], points[-1]
         # Compare exact coordinates so a near-full turn retains both endpoints.
         endpoints = (start,) if tuple(start) == tuple(end) else (start, end)
-        components.append(point_component(target, endpoints, target.endpoint_size, color=target.endpoint_color))
+        components.append(point_component(target, endpoints, target.endpoint_size, color=channel_color(target, "endpoint_color")))
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), tuple(components))

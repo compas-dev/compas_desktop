@@ -40,6 +40,8 @@ class Theme:
         The Scene and Annotations tree surface color, or None to use panel.
     sidebar_settings
         The Scene and Annotations settings surface color, or None to use panel.
+    measurement
+        The temporary measurement and snap indicator color.
 
     Examples
     --------
@@ -61,6 +63,7 @@ class Theme:
     divider: str = "#8792A1"
     sidebar_tree: str | None = None
     sidebar_settings: str | None = None
+    measurement: str = "#2166C1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +155,7 @@ DARK_THEME = Theme(
     selection=_SELECTION_YELLOW,
     divider="#718199",
     sidebar_settings="#202731",
+    measurement="#77B5FF",
 )
 
 __all__ = ["DARK_THEME", "LIGHT_THEME", "RGB", "Appearance", "Theme", "ViewportColors"]

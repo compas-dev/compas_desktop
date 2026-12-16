@@ -62,6 +62,7 @@ from compas_desktop.rendering import ObjectDrawing
 from compas_desktop.rendering import Primitive
 from compas_desktop.rendering import ScenePresenter
 from compas_desktop.rendering import SceneRenderer
+from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.rendering.viewport_helpers import grid_vertices
 from compas_desktop.theme import LIGHT_THEME
 from docs.examples.masonry_viewer import wall
@@ -91,7 +92,7 @@ def test_window_picking_uses_drawn_primitives_and_all_channels_per_occurrence():
     scene.add(Circle(0.8))
     scene.add(Point(0, 0, 1.2))
     scene.add(Point(0, 0, 0), show=False)
-    scene.add(Mesh.from_vertices_and_faces([[-0.2, 0, -0.1], [0.2, 0, -0.1], [0, 0, 0.2]], [[0, 1, 2]]))
+    scene.add(Mesh.from_vertices_and_faces([[-0.2, 0, -0.1], [0.2, 0, -0.1], [0, 0, 0.2]], [[0, 1, 2]]), show_edges=False, show_vertices=False)
     corner = scene.add(Mesh.from_vertices_and_faces([[0.45, -0.8, 0], [0.8, -0.8, 0], [0.8, -0.45, 0]], [[0, 1, 2]]))
     drawing = SceneRenderer().draw(scene)
     matrix = np.eye(4, dtype=np.float32)
@@ -225,7 +226,7 @@ def test_desktop_and_core_resolve_the_same_registered_handler():
 
     scene = Scene(context="ViewerPrototype")
     mesh = Box(1, 1, 1).to_tessellation().to_mesh()
-    wall = WallObject(item=mesh)
+    wall = WallObject(item=mesh, show_edges=False, show_vertices=False)
     scene.add_object(wall)
     fallback = SceneRenderer().draw(scene).vertices
 
@@ -260,10 +261,11 @@ def test_wireframe_sample_boxes_draw_their_twelve_original_edges(example):
     boxes = [obj for obj in scene.objects if isinstance(obj, MeshObject)]
     assert boxes
     drawing = SceneRenderer().draw(scene, include=frozenset(obj.guid for obj in boxes), wireframe=True)
-    assert not len(drawing.vertices) and len(drawing.components) == len(boxes)
+    strokes = [batch for batch in drawing.components if batch.primitive is Primitive.LINES]
+    assert not len(drawing.vertices) and len(strokes) == len(boxes)
 
-    for batch in drawing.components:
-        assert batch.primitive is Primitive.LINES and batch.rows.shape == (24, 6)
+    for batch in strokes:
+        assert batch.rows.shape == (24, 6)
         segments = batch.rows[:, :3].reshape(12, 2, 3)
         np.testing.assert_array_equal(np.count_nonzero(segments[:, 0] != segments[:, 1], axis=1), np.ones(12))
 
@@ -756,7 +758,7 @@ def test_arc_preserves_endpoints_and_sweep_under_occurrence_placement(start, end
         stroke = drawing.components[0]
         assert stroke.primitive is Primitive.LINES and stroke.size == 3
         np.testing.assert_allclose(stroke.rows[[0, 1, -1], :3], expected, atol=1e-7)
-        np.testing.assert_allclose(stroke.rows[:, 3:], np.broadcast_to(Color.blue().rgb, (len(stroke.rows), 3)))
+        np.testing.assert_allclose(stroke.rows[:, 3:], np.broadcast_to(channel_color(target, "stroke_color").rgb, (len(stroke.rows), 3)))
         if abs(end - start) == tau:
             np.testing.assert_array_equal(stroke.rows[0], stroke.rows[-1])
         else:
@@ -781,7 +783,7 @@ def test_unbounded_conic_drawing_uses_the_authored_ordered_span(conic):
         assert markers.primitive is Primitive.POINTS and markers.size == 8
         np.testing.assert_allclose(stroke.rows[[0, -1], :3], ends, atol=1e-7)
         np.testing.assert_allclose(markers.rows[:, :3], ends, atol=1e-7)
-        np.testing.assert_array_equal(markers.rows[:, 3:], [[1, 0, 0], [1, 0, 0]])
+        np.testing.assert_array_equal(markers.rows[:, 3:], [channel_color(target, "endpoint_color").rgb] * 2)
         assert drawing.pick(np.eye(4, dtype=np.float32), 100 * (1 + midpoint.x), 100 * (1 - midpoint.y), 200, 200) == target.guid
 
     target.show_endpoints = False
@@ -903,7 +905,7 @@ def test_arc_endpoint_markers_use_only_distinct_endpoints(sweep, parameters):
         marker = markers[0]
         assert marker.guid == target.guid and marker.size == 8
         np.testing.assert_allclose(marker.rows[:, :3], expected, atol=1e-7)
-        np.testing.assert_allclose(marker.rows[:, 3:], np.broadcast_to(Color.blue().rgb, (len(parameters), 3)))
+        np.testing.assert_allclose(marker.rows[:, 3:], np.broadcast_to(channel_color(target, "endpoint_color").rgb, (len(parameters), 3)))
 
     target.update_editable_attribute("show_endpoints", False)
     assert all(batch.primitive is Primitive.LINES for batch in renderer.draw(scene).components)
@@ -926,7 +928,7 @@ def test_polyline_keeps_original_segments_and_owner_in_all_modes():
         batch = drawing.components[0]
         assert batch.primitive is Primitive.LINES and batch.size == 3.0
         np.testing.assert_allclose(batch.rows[:, :3], [[-0.5, -0.3, 0], [0, -0.3, 0], [0, -0.3, 0], [0, 0.3, 0]])
-        np.testing.assert_allclose(batch.rows[:, 3:], np.broadcast_to(Color.blue().rgb, (4, 3)))
+        np.testing.assert_allclose(batch.rows[:, 3:], np.broadcast_to(channel_color(occurrence, "stroke_color").rgb, (4, 3)))
         matrix = np.eye(4, dtype=np.float32)
         assert drawing.pick(matrix, 50, 42, 100, 100) == occurrence.guid
         assert drawing.pick(matrix, 38, 50, 100, 100) is None
@@ -975,7 +977,8 @@ def test_line_drawing_uses_original_endpoints_and_pick_tolerance():
     (stroke,) = drawing.components
 
     assert stroke.primitive is Primitive.LINES and stroke.size == 1
-    np.testing.assert_array_equal(stroke.rows, [[-0.25, 0.25, 0, 0, 0, 1], [0.75, 0.25, 0, 0, 0, 1]])
+    rgb = channel_color(occurrence, "stroke_color").rgb
+    np.testing.assert_array_equal(stroke.rows, [[-0.25, 0.25, 0, *rgb], [0.75, 0.25, 0, *rgb]])
     assert occurrence.item is line and list(line.start) == [-0.5, 0, 0]
     matrix = np.eye(4, dtype=np.float32)
     assert drawing.pick(matrix, 125, 78, 200, 200) == occurrence.guid
@@ -1017,7 +1020,7 @@ def test_closed_conic_drawing_keeps_analytic_binding_and_projects_each_enabled_c
     assert len(stroke.rows) == 2 * (len(samples) - 1)
     np.testing.assert_allclose(stroke.rows[[0, -1], :3], [[0.75, 0, 0], [0.75, 0, 0]])
     assert stroke.rows[:, 1].max() == pytest.approx(conic.point_at(0.25).y)
-    np.testing.assert_array_equal(stroke.rows[0, 3:], [1, 0, 0])
+    np.testing.assert_allclose(stroke.rows[0, 3:], channel_color(target, "stroke_color").rgb)
     matrix = np.eye(4, dtype=np.float32)
     assert drawing.pick(matrix, 175, 100, 200, 200) == target.guid
     assert drawing.pick(matrix, 178, 100, 200, 200) == target.guid

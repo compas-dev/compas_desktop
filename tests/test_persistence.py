@@ -98,7 +98,8 @@ def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_p
     edge = next(mesh.edges())
     state["show_edges"] = [edge]
     del state["edge_keys"]
-    state["edgewidth"] = state.pop("edge_width") + 2
+    del state["edge_width"]
+    state["edgewidth"] = 3
     items = json_dumps(list(scene.item_store.values()))
     store = SceneFileStore()
     path = tmp_path / f"legacy{suffix}"

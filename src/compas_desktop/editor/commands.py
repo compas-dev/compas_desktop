@@ -273,8 +273,10 @@ class SetObjectAttribute:
             if self.attribute != "transformation" and self.attribute not in target.editable_attributes():
                 raise KeyError(f"Scene object attribute is not editable: {self.attribute}.")
             current = getattr(target, self.attribute)
-            # ColorDict's mapping equality does not compare the default color.
-            same_default = not isinstance(current, ColorDict) or (isinstance(value, ColorDict) and current.default == value.default)
+            # Mapping equality ignores the authored color default, including Auto.
+            same_default = not isinstance(current, ColorDict) or (
+                isinstance(value, ColorDict) and getattr(current, "default_override", current.default) == getattr(value, "default_override", value.default)
+            )
             different = current.list != value.list if isinstance(current, Transformation) and isinstance(value, Transformation) else current != value
             if different or not same_default:
                 previous[guid] = deepcopy(current)

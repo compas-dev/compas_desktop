@@ -66,6 +66,8 @@ Select one object for **Measure Area** or **Measure Volume**. Results use the ob
 
 ## Annotations
 
+New text, arrows, and dimensions use magenta by default. Change their color in **Appearance**. Temporary measurements use a theme-specific blue.
+
 Choose **Annotations → Show Annotations** to open the tab for text, arrows, and distance dimensions. **Edit Settings…** opens the inspector for the selected row. Select an annotation in the tree or viewport to highlight it and open **Annotation Settings** below the tree. The inspector shows the applicable sections under **Info**, **Precision**, **Appearance**, and **Alignment**. Set **Visible** under **Info**, or use **Show Selected** and **Hide Selected** in the **Annotations** menu. These edits support Undo and Redo. Use Shift-click in the viewport to toggle an annotation in the selection. Selecting a group highlights its visible members. Click empty viewport space to clear the selection. Double-click a name to rename it.
 
 With a [Core checkout that supports annotation groups](installation.md), select annotation rows and choose **Annotations → Groups → Group Selected…**. Collapse a group using its disclosure arrow. Hiding a group hides its members in the viewport. Each member keeps its own visibility setting. Use **Move to Group…** or **Remove from Group** in the Groups menu or the tree’s context menu. **Ungroup** removes the selected group and keeps its annotations. Group edits support Undo and Redo and are saved in the scene archive.

@@ -6,6 +6,7 @@ from compas.colors import Color
 from compas.scene import CircleObject
 from compas.scene import EllipseObject
 
+from .scene_colors import channel_color
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
@@ -37,7 +38,7 @@ def draw_closed_conic(target: CircleObject | EllipseObject) -> ObjectDrawing:
     conic = target.circle if isinstance(target, CircleObject) else target.ellipse
     components = []
     if target.show_stroke:
-        components.append(stroke_component(target, conic.to_polyline().points, target.stroke_width))
+        components.append(stroke_component(target, conic.to_polyline().points, target.stroke_width, color=channel_color(target, "stroke_color")))
     if target.show_center:
         center = conic.center.transformed(target.worldtransformation)
         color = target.center_color or Color.white()

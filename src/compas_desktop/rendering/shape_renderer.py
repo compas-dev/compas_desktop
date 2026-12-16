@@ -20,6 +20,7 @@ from compas.geometry import transform_points_numpy
 from .box_renderer import draw_box
 from .sampled_drawing import sampled_strokes
 from .sampled_drawing import transform_normals
+from .scene_colors import channel_color
 from .scene_drawing import ObjectDrawing
 
 if TYPE_CHECKING:
@@ -74,7 +75,7 @@ def draw_shape(target: "ShapeObject") -> ObjectDrawing:
 
     edges = None
     if (target.show_edges or target.show_fill) and target.edge_width > 0:
-        edges = sampled_strokes(target, _shape_paths(shape, nu, nv), target.edge_color, target.edge_width)
+        edges = sampled_strokes(target, _shape_paths(shape, nu, nv), channel_color(target, "edge_color"), target.edge_width)
     components = (edges,) if target.show_edges and edges is not None else ()
     outline = (lambda: edges) if edges is not None and target.show_fill and not target.show_edges else None
     return ObjectDrawing(faces, components, outline, normals)

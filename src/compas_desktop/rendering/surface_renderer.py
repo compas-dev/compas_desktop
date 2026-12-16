@@ -9,6 +9,7 @@ from compas.geometry import transform_points_numpy
 
 from .sampled_drawing import sampled_strokes
 from .sampled_drawing import transform_normals
+from .scene_colors import channel_color
 from .scene_drawing import ObjectDrawing
 
 if TYPE_CHECKING:
@@ -80,7 +81,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
         sides.append(grid[:, 0])
         if not periodic_v:
             sides.append(grid[:, -1])
-        boundary = sampled_strokes(target, sides, target.boundary_color, target.boundary_width)
+        boundary = sampled_strokes(target, sides, channel_color(target, "boundary_color"), target.boundary_width)
 
     components = []
     if target.show_boundary and boundary is not None:
@@ -88,7 +89,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
     if target.show_isocurves:
         u_curves = grid[1:-1]
         v_curves = grid.swapaxes(0, 1)[1:-1]
-        isocurves = sampled_strokes(target, [*u_curves, *v_curves], target.isocurve_color, target.isocurve_width)
+        isocurves = sampled_strokes(target, [*u_curves, *v_curves], channel_color(target, "isocurve_color"), target.isocurve_width)
         if isocurves is not None:
             components.append(isocurves)
     outline = (lambda: boundary) if boundary is not None and target.show_fill and not target.show_boundary else None

@@ -222,7 +222,8 @@ class AnnotationOverlay(QWidget):
             for entry, item in self._entries:
                 shape = QPainterPath()
                 highlight = selection if entry.guid in self._selected else None
-                color = highlight if highlight is not None else QColor(self.theme.text)
+                authored = getattr(entry, "color", None)
+                color = highlight if highlight is not None else _qt_color(authored) if authored is not None else QColor(self.theme.text)
                 painter.setPen(color)
                 if isinstance(item, TextAnnotation):
                     point = self._project(item.anchor, matrix)

@@ -10,6 +10,7 @@ from compas.scene import PlaneObject
 from compas.scene import VectorObject
 
 from .point_renderer import point_component
+from .scene_colors import channel_color
 from .scene_drawing import ObjectDrawing
 from .stroke_renderer import stroke_component
 
@@ -93,7 +94,7 @@ def draw_plane(target: PlaneObject) -> ObjectDrawing:
     color = target.color or Color.white()
     faces = np.column_stack((positions, np.broadcast_to(color.rgb, positions.shape))).astype(np.float32)
     width = target.boundary_width if target.boundary_width > 0 else 1.0
-    components.append(stroke_component(target, [*corners, corners[0]], width, color=target.boundary_color))
+    components.append(stroke_component(target, [*corners, corners[0]], width, color=channel_color(target, "boundary_color")))
     return ObjectDrawing(faces, tuple(components))
 
 

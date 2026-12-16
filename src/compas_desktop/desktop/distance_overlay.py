@@ -83,7 +83,7 @@ class DistanceOverlay(QWidget):
         if start is None and not snapped:
             self.hide()
             return
-        accent, outline, text = QColor(theme.accent), QColor(theme.window), QColor(theme.text)
+        accent, outline, text = QColor(theme.measurement), QColor(theme.window), QColor(theme.text)
         previous = self._start, self._end, self._snapped, self._label, self._accent, self._outline, self._text
         if not self.isHidden() and previous == (start, end, snapped, label, accent, outline, text):
             return

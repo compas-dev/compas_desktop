@@ -141,7 +141,7 @@ class MeshRenderer:
         --------
         >>> from compas.geometry import Box
         >>> mesh = Box(1, 1, 1).to_polygonal_surface().to_mesh()
-        >>> mesh_object = MeshObject(item=mesh)
+        >>> mesh_object = MeshObject(item=mesh, show_edges=False)
         >>> outline = MeshRenderer._face_outline(mesh_object, mesh.vertex_coordinates, mesh.face_vertices)
         >>> outline.rows.shape
         (24, 6)

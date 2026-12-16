@@ -13,6 +13,7 @@ from compas.geometry import transform_points_numpy
 from compas.scene import BoxObject
 from compas.tolerance import TOL
 
+from .scene_colors import channel_color
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
@@ -72,13 +73,13 @@ def draw_box(target: "BoxObject | ShapeObject") -> ObjectDrawing:
         pairs = dict.fromkeys(tuple(sorted((a, b))) for side in sides for a, b in pairwise((*side, side[0])) if dist(unique[a], unique[b]) > TOL.absolute)
         if pairs:
             edge_keys = tuple(key for pair in pairs for key in pair)
-            rows = _colored_rows(world[list(edge_keys)], target.edge_color or color)
+            rows = _colored_rows(world[list(edge_keys)], channel_color(target, "edge_color"))
             edges = ComponentDrawing(target.guid, Primitive.LINES, rows, target.edge_width, vertex_keys=edge_keys if show_vertices else None)
     components = [edges] if target.show_edges and edges is not None else []
     outline = (lambda: edges) if edges is not None and target.show_fill and not target.show_edges else None
     snap_points = ()
     if isinstance(target, BoxObject) and show_vertices:
-        rows = _colored_rows(world, target.vertex_color or color)
+        rows = _colored_rows(world, channel_color(target, "vertex_color"))
         components.append(ComponentDrawing(target.guid, Primitive.POINTS, rows, target.vertex_size, vertex_keys=tuple(range(len(world)))))
     elif len(faces) or components:
         snap_points = (world.astype(np.float32),)

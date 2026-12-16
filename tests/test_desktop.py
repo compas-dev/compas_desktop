@@ -140,6 +140,7 @@ from compas_desktop.persistence import SceneFileStore
 from compas_desktop.persistence import load_scene_json
 from compas_desktop.rendering import MeshRenderer
 from compas_desktop.rendering import SceneDrawing
+from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.standard import register_sidebar_actions
 from compas_desktop.standard.geometry_dialog import GeometryDialog
 from compas_desktop.theme import DARK_THEME
@@ -608,6 +609,7 @@ def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path,
     block = scene.objects[0]
     extension = scene.add_object(WallObject(item=block.item))
     block.face_color[0] = Color.blue()
+    block.show_edges = False
     original = block.face_color.default
     viewer = Viewer(SceneDocument(scene))
     try:
@@ -880,7 +882,7 @@ def test_native_selection_grid_theme_and_multisampling(application, appearance, 
 
     scene = Scene(context="ViewerPrototype")
     group = scene.add_group("Assembly")
-    block = group.add(Box(1, 1, 1).to_tessellation().to_mesh(), color="ff0000")
+    block = group.add(Box(1, 1, 1).to_tessellation().to_mesh(), color="ff0000", show_edges=False, show_vertices=False)
     viewer = Viewer(
         SceneDocument(scene),
         config=ViewerConfig(appearance=appearance, viewport=ViewportConfig(initial_view=View.TOP)),
@@ -1028,7 +1030,7 @@ def test_native_line_picks_near_thin_stroke_and_reopens_with_edited_width(applic
         assert QTest.qWaitForWindowExposed(window, 4000)
         image = viewport.grabFramebuffer()
         pixels = _pixels(image).reshape(image.height(), image.width(), 4)
-        red = np.argwhere(np.all(pixels[:, :, :3] == [255, 0, 0], axis=2))
+        red = np.argwhere(np.all(pixels[:, :, :3] == channel_color(occurrence, "stroke_color").rgb255, axis=2))
         assert len(red) > 30
         y, x = (red.mean(axis=0) + 0.5) / viewport.devicePixelRatioF()
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y) + 3))
@@ -1079,7 +1081,7 @@ def test_native_arc_settings_endpoint_gap_and_archive(application, tmp_path):
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
         pixel_color = _pixels(viewport.grabFramebuffer())[:, :3]
-        assert np.any(np.all(pixel_color == [255, 0, 0], axis=1))
+        assert np.any(np.all(pixel_color == channel_color(occurrence, "stroke_color").rgb255, axis=1))
         midpoint = arc.point_at(0.5)
         gap = arc.center - (midpoint - arc.center)
         pick(gap)
@@ -1858,7 +1860,7 @@ def test_native_closed_conic_channels_edit_pick_and_reopen_in_mixed_scene(applic
     window.show()
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        pick_color([255, 0, 0], outline=True)
+        pick_color(channel_color(target, "stroke_color").rgb255, outline=True)
         assert not len(color_pixels([0, 255, 0]))
 
         center_color = window.findChild(QToolButton, "object.center_color")
@@ -1877,7 +1879,7 @@ def test_native_closed_conic_channels_edit_pick_and_reopen_in_mixed_scene(applic
         assert viewer.editor.undo() and target.show_stroke and target.show_center
         assert viewer.editor.redo() and not target.show_stroke and target.show_center
         viewer.select_object(None)
-        assert not len(color_pixels([255, 0, 0]))
+        assert not len(color_pixels(channel_color(target, "stroke_color").rgb255))
         pick_color([0, 255, 0])
 
         path = tmp_path / "conic.compasscene"
@@ -1916,7 +1918,7 @@ def test_native_unbounded_conic_span_controls_picking_and_archive(application, t
 
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        assert np.any(np.all(_pixels(viewport.grabFramebuffer())[:, :3] == [255, 0, 0], axis=1))
+        assert np.any(np.all(_pixels(viewport.grabFramebuffer())[:, :3] == channel_color(target, "stroke_color").rgb255, axis=1))
         pick(0)
         start = window.findChild(QLineEdit, "object.start_parameter")
         end = window.findChild(QLineEdit, "object.end_parameter")
@@ -2317,6 +2319,55 @@ def test_native_scene_sidebar_width_split_and_scroll(application):
         window.close()
 
 
+def test_automatic_mesh_color_edits_preserve_overrides_and_round_trip(tmp_path, monkeypatch):
+    scene = Scene()
+    mesh = Box(1).to_polygonal_surface().to_mesh()
+    target = scene.add(mesh, color=Color.black())
+    if not hasattr(target, "automatic_color"):
+        pytest.skip("This check needs Core scene color inheritance.")
+    edge = next(mesh.edges())
+    target.edge_color[edge] = Color.green()
+    viewer = Viewer(SceneDocument(scene))
+    try:
+        viewer.select_object(target.guid)
+        window = viewer.window
+        edge_swatch = window.findChild(QToolButton, "object.edge_color")
+        auto = window.findChild(QToolButton, "object.edge_color.auto")
+        assert not auto.isEnabled()
+        assert target.show_faces and target.show_edges and target.show_vertices
+        assert float(window.findChild(QLineEdit, "object.vertex_size").text()) == 5
+        assert float(window.findChild(QLineEdit, "object.edge_width").text()) == 2
+
+        # Choosing the currently displayed color must still make it an override.
+        monkeypatch.setattr(QColorDialog, "getColor", lambda initial, *_: initial)
+        edge_swatch.click()
+        explicit = target.edge_color.default_override
+        assert explicit is not None and auto.isEnabled()
+        assert viewer.editor.undo() and target.edge_color.default_override is None
+        assert viewer.editor.redo() and target.edge_color.default_override == explicit
+
+        monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor("#0000ff"))
+        window.findChild(QToolButton, "object.color").click()
+        assert target.edge_color.default == explicit
+        assert target.face_color.default == Color.blue()
+        assert target.vertex_color.default == Color(0.5, 0.5, 1)
+        auto.click()
+        assert target.edge_color.default == Color(0.25, 0.25, 1)
+        assert target.edge_color[edge] == Color.green()
+        assert viewer.editor.undo() and target.edge_color.default == explicit
+        assert viewer.editor.redo() and target.edge_color.default_override is None
+
+        path = tmp_path / "automatic-colors.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        restored = viewer.scene.object(target.guid)
+        assert restored.edge_color.default_override is None
+        assert restored.edge_color.default == Color(0.25, 0.25, 1)
+        assert restored.edge_color[edge] == Color.green()
+    finally:
+        viewer.window.close()
+
+
 def test_annotations_panel_resolves_anchors_and_reopens_document(tmp_path):
     scene = Scene()
     point = scene.add(Point(3, 0, 0))
@@ -2375,7 +2426,7 @@ def test_annotations_panel_resolves_anchors_and_reopens_document(tmp_path):
         viewer.window.close()
 
 
-def test_annotation_settings_edit_undo_and_reopen(tmp_path):
+def test_annotation_settings_edit_undo_and_reopen(tmp_path, monkeypatch):
     scene = Scene()
     label = scene.add_annotation(TextAnnotation("Pier", (1, 0, 0)), name="Label")
     arrow = scene.add_annotation(ArrowAnnotation((0, 0, 0), (2, 0, 0)))
@@ -2417,7 +2468,14 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
         assert panel.findChild(QLabel, "annotationSettingsError").text()
 
         viewer.select_annotations((arrow.guid,))
-        assert sections() == ["Info", "Alignment"]
+        assert sections() == (["Info", "Appearance", "Alignment"] if hasattr(arrow, "color") else ["Info", "Alignment"])
+        if hasattr(arrow, "color"):
+            assert arrow.color == Color.magenta()
+            monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor("#0000ff"))
+            panel.findChild(QToolButton, "annotation.color").click()
+            assert arrow.color == Color.blue()
+            assert viewer.editor.undo() and arrow.color == Color.magenta()
+            assert viewer.editor.redo() and arrow.color == Color.blue()
         assert panel.findChild(QLineEdit, "annotation.text") is None
         edit("end", "[0, 0, 0]")
         assert arrow.item.end == Point(2, 0, 0)
@@ -2449,6 +2507,8 @@ def test_annotation_settings_edit_undo_and_reopen(tmp_path):
         assert panel.findChild(QLineEdit, "annotation.unit").text() == "m"
         assert viewer.scene.annotation(label.guid).item.text == "Column"
         assert viewer.scene.annotation(arrow.guid).item.end == Point(2, 1, 0)
+        if hasattr(arrow, "color"):
+            assert viewer.scene.annotation(arrow.guid).color == Color.blue()
     finally:
         viewer.window.close()
 
@@ -2660,6 +2720,8 @@ def test_native_annotations_are_composed_over_the_viewport(application):
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
         shown = composed()
+        if hasattr(arrow, "color"):
+            assert np.any(np.all(shown == Color.magenta().rgb255, axis=1))
         assert tuple(entry.guid for entry in viewer.scene.annotations) == (text.guid, arrow.guid, dimension.guid)
 
         for index, entry in enumerate((text, arrow, dimension)):
@@ -3207,6 +3269,8 @@ def test_native_analysis_menu_measures_scene_geometry(application, monkeypatch, 
         assert results[-1] == ("Measure Volume", "Volume requires geometry that encloses a solid.")
         assert distance_action.isChecked() and prompt.isVisible() and overlay.isVisible()
         assert overlay._label == "3 scene units"
+        measurement_rgb = QColor(viewer.viewport_base_theme.measurement).getRgb()[:3]
+        assert np.any(np.all(_pixels(overlay.grab().toImage())[:, :3] == measurement_rgb, axis=1))
         assert not viewport.hasMouseTracking()
         QApplication.sendEvent(viewport, QEvent(QEvent.Type.Leave))
         assert overlay.isVisible()
@@ -3338,7 +3402,7 @@ def test_native_render_modes_change_pixels_and_wireframe_pick_targets(applicatio
 
     mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
     scene = Scene()
-    target = scene.add(mesh, face_color=Color.red(), edge_color=Color.blue())
+    target = scene.add(mesh, face_color=Color.red(), edge_color=Color.blue(), show_edges=False, show_vertices=False)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     viewer.save_document(tmp_path / "modes.compasscene")
     window = viewer.window
@@ -3388,7 +3452,7 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
     scene = Scene()
     quad = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
     scene.add(quad, face_color=Color.red(), transformation=Translation.from_vector([0, 0, 0.25]))
-    scene.add(Line([-0.6, -0.4, 0], [0.6, -0.4, 0]), color=Color.green(), stroke_width=12)
+    line = scene.add(Line([-0.6, -0.4, 0], [0.6, -0.4, 0]), color=Color.green(), stroke_width=12)
     scene.add(Point(0.4, 0.4, 0.5), color=Color.yellow(), point_size=14)
     scene.add(quad, face_color=Color.blue(), transformation=Translation.from_vector([0, 0, -0.25]))
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, background=(0, 0, 0), show_grid=False))
@@ -3412,7 +3476,7 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
             return image.pixelColor(px, py).getRgb()
 
         np.testing.assert_allclose(sample((0, 0, 0)), (128, 0, 64, 255), atol=2)
-        np.testing.assert_allclose(sample((0, -0.4, 0)), (128, 64, 32, 255), atol=2)
+        np.testing.assert_allclose(sample((0, -0.4, 0)), (128, 64 * channel_color(line, "stroke_color").g, 32, 255), atol=2)
         np.testing.assert_allclose(sample((0.4, 0.4, 0.5)), (191, 128, 32, 255), atol=2)
 
         viewer.set_render_mode(RenderMode.FLAT)

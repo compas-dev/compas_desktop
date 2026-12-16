@@ -104,8 +104,10 @@ class ObjectSettings(QWidget):
                 schema[name] = kinds.pop() if len(kinds) == 1 else "readonly"
         if schema != {name: field.kind for name, field in self._fields.items()}:
             self._rebuild_fields(schema)
+        automatic_color = [getattr(obj, "automatic_color", None) for obj in objects]
         for name, field in self._fields.items():
-            field.set_values(values[name])
+            automatic_colors = [resolve(name) if resolve is not None else None for resolve in automatic_color] if field.kind in {"color", "color_dict"} else None
+            field.set_values(values[name], automatic_colors=automatic_colors)
         self._transformations.set_values([obj.transformation for obj in objects])
         self._empty.setVisible(not objects)
         self._info.setText(", ".join(dict.fromkeys(type(obj).__name__ for obj in objects)))

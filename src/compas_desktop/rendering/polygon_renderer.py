@@ -10,6 +10,7 @@ from compas.geometry import transform_points_numpy
 from compas.scene import PlanarRegionObject
 
 from .sampled_drawing import sampled_strokes
+from .scene_colors import channel_color
 from .scene_drawing import ObjectDrawing
 from .stroke_renderer import stroke_component
 
@@ -45,12 +46,12 @@ def draw_polygon(target: "PolygonObject | PlanarRegionObject") -> ObjectDrawing:
     if isinstance(target, PlanarRegionObject):
         item = target.region
         paths = [np.asarray([tuple(point) for point in [*loop.points, loop.points[0]]], dtype=np.float64) for loop in item.boundaries]
-        boundary = partial(sampled_strokes, target, paths, target.boundary_color, target.boundary_width)
+        boundary = partial(sampled_strokes, target, paths, channel_color(target, "boundary_color"), target.boundary_width)
     else:
         item = target.polygon
         if len(item.points) < 3:
             return ObjectDrawing(np.empty((0, 6), dtype=np.float32), ())
-        boundary = partial(stroke_component, target, [*item.points, item.points[0]], target.boundary_width, color=target.boundary_color)
+        boundary = partial(stroke_component, target, [*item.points, item.points[0]], target.boundary_width, color=channel_color(target, "boundary_color"))
     faces = np.empty((0, 6), dtype=np.float32)
 
     if target.show_fill:

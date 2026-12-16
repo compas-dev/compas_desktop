@@ -2,19 +2,27 @@
 
 Select an occurrence in the **Scene** tab to see the editable controls for its geometry. Open the standard Viewer with no file path to see the named survey objects below. The [example scripts](../examples/index.md) open additional scenes.
 
+## Default colors
+
+The base color defaults to blue-gray. Faces and surface fills inherit it. Automatic edge and stroke colors mix a light base 40% toward black and a dark base 25% toward white. Vertex and endpoint markers use a 50% mix in the same direction. Changing the base color updates its automatic channels.
+
+Click a channel swatch to set an explicit color. Click **Auto** to inherit from the base color again. On indexed geometry, per-component colors take priority over the channel color and survive both edits.
+
+New meshes show faces, two-pixel edges, and five-pixel vertex markers by default. You can toggle each channel independently. Saved colors, sizes, and visibility are read from existing scenes.
+
 ## Points and planar geometry
 
 Select **Survey point** in the bundled example to edit the marker's **Point size**, **Base color**, and **Visible** settings. Point size is measured in logical pixels.
 
-Select **Survey line** to edit **Stroke width**, **Base color**, and **Visible**. A one-pixel stroke can be picked by clicking within four logical pixels of its centerline.
+Select **Survey line** to edit **Stroke width**, **Stroke color**, **Base color**, and **Visible**. A one-pixel stroke can be picked by clicking within four logical pixels of its centerline.
 
-Select **Survey circle** or **Survey ellipse** to edit the stroke and center marker independently. The stroke uses **Base color** and **Stroke width**. The optional center marker starts hidden and uses **Center color** and **Center size**.
+Select **Survey circle** or **Survey ellipse** to edit the stroke and center marker independently. The stroke uses **Stroke color** and **Stroke width**. The optional center marker starts hidden and uses **Center color** and **Center size**.
 
 Select **Survey arc** to edit **Visible**, **Base color**, and **Stroke width**. **Show endpoints** toggles the start and end markers. **Endpoint color** and **Endpoint size** style them. The example enables the markers. Coincident endpoints appear as a single marker. The saved scene retains the analytic arc, including its frame, radius, and endpoint angles.
 
 Select **Survey parabola** or **Survey hyperbola** to edit the stroke and its displayed span. **Start parameter** and **End parameter** default to `-1` and `1`. They use local x-coordinates for a parabola and hyperbolic parameters for a hyperbola. **Show endpoints** displays the ends of that span. Each Core hyperbola represents one signed branch. To display both branches, add one occurrence for each sign.
 
-Select **Survey polyline** to edit its ordered path's **Base color** and **Stroke width**. **Survey polygon** has independent **Show fill** and **Show boundary** controls, with **Base color** for the fill and **Boundary color** and **Boundary width** for the perimeter. Wireframe displays the original perimeter for a polygon with a visible fill.
+Select **Survey polyline** to edit its ordered path's **Stroke color** and **Stroke width**. **Survey polygon** has independent **Show fill** and **Show boundary** controls, with **Base color** for the fill and **Boundary color** and **Boundary width** for the perimeter. Wireframe displays the original perimeter for a polygon with a visible fill.
 
 Select **Survey polygonal surface** to edit its vertex, edge, and face visibility and key sets. The two quads share one real edge. Wireframe shows that edge and their perimeters. Shaded modes triangulate the visible faces for drawing, and scene files retain the original face loops.
 

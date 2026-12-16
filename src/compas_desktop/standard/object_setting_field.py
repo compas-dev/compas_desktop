@@ -195,6 +195,7 @@ class ObjectSettingField(QWidget):
         self._apply = apply
         self._report_error = report_error
         self._values: list[object] = []
+        self._automatic_colors: list[Color | None] = []
         self._choices = choices
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -242,15 +243,25 @@ class ObjectSettingField(QWidget):
             self._overrides = QLabel()
             layout.addWidget(self._overrides)
         if kind in {"color", "color_dict"}:
+            self._auto = QToolButton()
+            self._auto.setText("Auto")
+            self._auto.setObjectName(f"{object_prefix}.{name}.auto")
+            self._auto.setAccessibleName(f"Use automatic {self.label.lower()}")
+            self._auto.setToolTip("Use the color derived from the base color.")
+            self._auto.clicked.connect(lambda: self._submit(None))
+            self._auto.hide()
+            layout.addWidget(self._auto)
             layout.addStretch()
 
-    def set_values(self, values: list[object]) -> None:
+    def set_values(self, values: list[object], *, automatic_colors: list[Color | None] | None = None) -> None:
         """Display current or mixed values without submitting an edit.
 
         Parameters
         ----------
         values
             One value per selected scene occurrence, in selection order.
+        automatic_colors
+            The Core fallback of each color channel, when available.
 
         Examples
         --------
@@ -258,6 +269,7 @@ class ObjectSettingField(QWidget):
 
         """
         self._values = values
+        self._automatic_colors = automatic_colors if automatic_colors is not None else [None] * len(values)
         if self.kind in {"color", "color_dict"}:
             self._refresh_swatch()
             return
@@ -294,12 +306,18 @@ class ObjectSettingField(QWidget):
         >>> field.set_values([Color.red(), Color.blue()])  # doctest: +SKIP
 
         """
-        names = tuple(dict.fromkeys(self._display(value) for value in self._values))
+        names = tuple(dict.fromkeys(self._display(value if value is not None else automatic) for value, automatic in zip(self._values, self._automatic_colors, strict=True)))
         colors = [QColor(name or "gray") for name in names[:2]]
         self._swatch.setIcon(color_swatch(*colors))
         value = "Mixed colors" if len(names) > 1 else next(iter(names), "") or "No color set"
         self._swatch.setAccessibleDescription(value)
         tooltip = f"{self.label} ({value})"
+        can_inherit = bool(self._automatic_colors) and all(color is not None for color in self._automatic_colors)
+        self._auto.setVisible(can_inherit)
+        if can_inherit:
+            inherited = [getattr(previous, "default_override", previous) is None for previous in self._values]
+            self._auto.setEnabled(not all(inherited))
+            tooltip += "\nAutomatic color" if all(inherited) else "\nMixed automatic and authored colors" if any(inherited) else "\nAuthored color"
         if self.kind == "color_dict":
             counts = {len(previous) for previous in self._values if isinstance(previous, ColorDict)}
             count = next(iter(counts)) if len(counts) == 1 else None
@@ -360,17 +378,18 @@ class ObjectSettingField(QWidget):
         >>> field._choose_color()  # doctest: +SKIP
 
         """
-        color = QColorDialog.getColor(QColor(self._display(self._values[0])), self, self.label)
+        previous = self._values[0] if self._values[0] is not None else self._automatic_colors[0]
+        color = QColorDialog.getColor(QColor(self._display(previous)), self, self.label)
         if color.isValid():
             self._submit(color)
 
-    def _submit(self, value: str | bool | QColor) -> None:
+    def _submit(self, value: str | bool | QColor | None) -> None:
         """Convert a control edit and apply it across the selection.
 
         Parameters
         ----------
         value
-            The input value.
+            The input value, or None to restore automatic color.
 
         Examples
         --------
@@ -381,15 +400,26 @@ class ObjectSettingField(QWidget):
         """
         try:
             values: list[object]
-            if isinstance(value, (str, bool)):
+            if value is None:
+                values = []
+                for previous in self._values:
+                    if isinstance(previous, ColorDict):
+                        inherited = deepcopy(previous)
+                        inherited.default = None
+                        values.append(inherited)
+                    else:
+                        values.append(None)
+            elif isinstance(value, (str, bool)):
                 parsed = self._parse(value)
                 values = [parsed] * len(self._values)
             else:
                 rgb = Color.from_rgb255(value.red(), value.green(), value.blue()).rgb
-                values = [self._replace_color(previous, rgb) for previous in self._values]
+                values = [
+                    self._replace_color(previous if previous is not None else automatic, rgb) for previous, automatic in zip(self._values, self._automatic_colors, strict=True)
+                ]
             self._apply(self._name, values)
         except (ColorError, ValueError, TypeError, LookupError) as error:
-            self.set_values(self._values)
+            self.set_values(self._values, automatic_colors=self._automatic_colors)
             self._report_error(f"{self.label} — {error}")
 
     def _parse(self, value: str | bool) -> object:

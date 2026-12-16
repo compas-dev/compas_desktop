@@ -329,7 +329,7 @@ class SetAnnotationValue:
         """
         entry = document.scene.annotation(self.guid)
         if self.owner == "entry":
-            if self.name not in {"label_background", "label_background_padding", "layout"}:
+            if self.name not in {"color", "label_background", "label_background_padding", "layout"}:
                 raise ValueError("Unsupported annotation presentation setting.")
             previous = getattr(entry, self.name)
             if previous == self.value:

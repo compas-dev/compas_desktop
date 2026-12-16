@@ -192,9 +192,11 @@ class AnnotationSettings(QWidget):
             item = entry.item
         except SceneItemNotBoundError:
             return {"Info": common + (_Setting("type", "Type", "readonly", "Unbound annotation"),)}
+        foreground = (_Setting("color", "Color", "color", getattr(entry, "color", None)),) if hasattr(entry, "color") else ()
         if isinstance(item, ArrowAnnotation):
             return {
                 "Info": common + (_Setting("type", "Type", "readonly", "Arrow"),),
+                **({"Appearance": foreground} if foreground else {}),
                 "Alignment": (
                     _Setting("start", "Start [x, y, z]", "point", item.start),
                     _Setting("end", "End [x, y, z]", "point", item.end),
@@ -218,6 +220,7 @@ class AnnotationSettings(QWidget):
                     _Setting("height", "Text height", "number", item.height),
                     _Setting("height_mode", "Height mode", "text", item.height_mode, ("screen", "world")),
                 )
+                + foreground
                 + background,
                 "Alignment": (
                     _Setting("anchor", "Anchor [x, y, z]", "point", item.anchor),
@@ -302,7 +305,7 @@ class AnnotationSettings(QWidget):
         else:
             owner: AnnotationValueOwner = "item"
             if name in {"color", "line_width", "extension_line_width", "text_size", "arrow_size", "label_offset"}:
-                owner = "style"
+                owner = "entry" if name == "color" and viewer.scene.annotation(guid).style is None else "style"
             elif name in {"layout_offset", "plane_normal"}:
                 layout = viewer.scene.annotation(guid).layout or DistanceDimensionLayout()
                 offset = float(value) if name == "layout_offset" and isinstance(value, (float, int)) else layout.offset
