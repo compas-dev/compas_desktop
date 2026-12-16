@@ -6,9 +6,65 @@ Select an occurrence in the **Scene** tab to see the editable controls for its g
 
 The base color defaults to blue-gray. Faces and surface fills inherit it. Automatic edge and stroke colors mix a light base 40% toward black and a dark base 25% toward white. Vertex and endpoint markers use a 50% mix in the same direction. Changing the base color updates its automatic channels.
 
+| Scene channel | Default base | Example dark base |
+| --- | --- | --- |
+| Base color, faces, and fills | <span class="color-swatch" style="background-color: #AAB8C8" aria-hidden="true"></span> `#AAB8C8` | <span class="color-swatch" style="background-color: #32455C" aria-hidden="true"></span> `#32455C` |
+| Automatic edges and strokes | <span class="color-swatch" style="background-color: #666E78" aria-hidden="true"></span> `#666E78` | <span class="color-swatch" style="background-color: #657485" aria-hidden="true"></span> `#657485` |
+| Automatic vertices and endpoints | <span class="color-swatch" style="background-color: #555C64" aria-hidden="true"></span> `#555C64` | <span class="color-swatch" style="background-color: #98A2AE" aria-hidden="true"></span> `#98A2AE` |
+
+Text, arrows, and permanent dimensions default to magenta <span class="color-swatch" style="background-color: #FF00FF" aria-hidden="true"></span> `#FF00FF`. These swatches and the previews below use the automatic-color defaults in Core revision `d7cbb95`.
+
 Click a channel swatch to set an explicit color. Click **Auto** to inherit from the base color again. On indexed geometry, per-component colors take priority over the channel color and survive both edits.
 
 New meshes show faces, two-pixel edges, and five-pixel vertex markers by default. You can toggle each channel independently. Saved colors, sizes, and visibility are read from existing scenes.
+
+## Theme colors
+
+Choose **View → Theme…** to switch between **Light**, **Dark**, and **System**. These previews show the same scene in both themes. The window, grid, and sidebar take their colors from the theme. Both meshes keep their base colors and automatic edge and vertex colors.
+
+<div class="theme-previews" markdown="1">
+
+<figure markdown="1">
+
+[![Light Viewer with two meshes, magenta labels, and a selected yellow reference point](images/display-theme-light.png)](images/display-theme-light.png)
+<figcaption>Light mode</figcaption>
+
+</figure>
+
+<figure markdown="1">
+
+[![Dark Viewer with the same two meshes, magenta labels, and selected yellow reference point](images/display-theme-dark.png)](images/display-theme-dark.png)
+<figcaption>Dark mode</figcaption>
+
+</figure>
+
+</div>
+
+### Window and sidebar
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Window and toolbar | <span class="color-swatch" style="background-color: #F1F3F5" aria-hidden="true"></span> `#F1F3F5` | <span class="color-swatch" style="background-color: #212832" aria-hidden="true"></span> `#212832` |
+| Panel background | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #171D25" aria-hidden="true"></span> `#171D25` |
+| Scene and Annotations trees | <span class="color-swatch" style="background-color: #F7F8FA" aria-hidden="true"></span> `#F7F8FA` | <span class="color-swatch" style="background-color: #171D25" aria-hidden="true"></span> `#171D25` |
+| Scene and Annotations settings | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #202731" aria-hidden="true"></span> `#202731` |
+| Sidebar divider | <span class="color-swatch" style="background-color: #8792A1" aria-hidden="true"></span> `#8792A1` | <span class="color-swatch" style="background-color: #718199" aria-hidden="true"></span> `#718199` |
+| Text | <span class="color-swatch" style="background-color: #242B35" aria-hidden="true"></span> `#242B35` | <span class="color-swatch" style="background-color: #E0E6F0" aria-hidden="true"></span> `#E0E6F0` |
+| Accent and selected rows | <span class="color-swatch" style="background-color: #245DC1" aria-hidden="true"></span> `#245DC1` | <span class="color-swatch" style="background-color: #8AB4FF" aria-hidden="true"></span> `#8AB4FF` |
+| Text on the accent | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #172132" aria-hidden="true"></span> `#172132` |
+
+### Viewport
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Background | <span class="color-swatch" style="background-color: #EBEDF0" aria-hidden="true"></span> `#EBEDF0` | <span class="color-swatch" style="background-color: #151B22" aria-hidden="true"></span> `#151B22` |
+| Grid lines | <span class="color-swatch" style="background-color: #D6DBE0" aria-hidden="true"></span> `#D6DBE0` | <span class="color-swatch" style="background-color: #293340" aria-hidden="true"></span> `#293340` |
+| X axis | <span class="color-swatch" style="background-color: #BA4D52" aria-hidden="true"></span> `#BA4D52` | <span class="color-swatch" style="background-color: #D16B70" aria-hidden="true"></span> `#D16B70` |
+| Y axis | <span class="color-swatch" style="background-color: #478759" aria-hidden="true"></span> `#478759` | <span class="color-swatch" style="background-color: #61AD7D" aria-hidden="true"></span> `#61AD7D` |
+| Selection highlight | <span class="color-swatch" style="background-color: #FFFF00" aria-hidden="true"></span> `#FFFF00` | <span class="color-swatch" style="background-color: #FFFF00" aria-hidden="true"></span> `#FFFF00` |
+| Temporary measurements and snap indicators | <span class="color-swatch" style="background-color: #2166C1" aria-hidden="true"></span> `#2166C1` | <span class="color-swatch" style="background-color: #77B5FF" aria-hidden="true"></span> `#77B5FF` |
+
+Use **View → Viewport Colors…** to override the background, grid, axes, or selection highlight. **Use Theme** restores the selected theme's value for that role.
 
 ## Points and planar geometry
 

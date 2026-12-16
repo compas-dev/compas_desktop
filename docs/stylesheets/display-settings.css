@@ -1,0 +1,37 @@
+.md-typeset .color-swatch {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin-inline-end: 0.35em;
+  border: 1px solid var(--md-default-fg-color--light);
+  border-radius: 0.2em;
+  vertical-align: -0.2em;
+}
+
+.md-typeset .theme-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.8rem;
+}
+
+.md-typeset .theme-previews figure {
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+
+.md-typeset .theme-previews figure > p {
+  margin: 0;
+}
+
+.md-typeset .theme-previews img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.35rem;
+}
+
+.md-typeset .theme-previews figcaption {
+  margin: 0.35rem 0 0;
+  font-style: normal;
+}
