@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
     from compas.data import Data
 
+    from ..interaction import CameraSettings
+
 
 @dataclass(frozen=True, slots=True, init=False)
 class SceneDocument:
@@ -29,6 +31,8 @@ class SceneDocument:
     item_store
         An optional dictionary of document items keyed by GUID. If omitted, the
         document takes responsibility for the scene's existing item store.
+    saved_views
+        Optional named camera settings for this document.
 
     Examples
     --------
@@ -47,8 +51,9 @@ class SceneDocument:
 
     scene: Scene
     _items: dict["UUID", "Data"] = field(repr=False, compare=False)
+    _saved_views: dict[str, "CameraSettings"] = field(repr=False, compare=False)
 
-    def __init__(self, scene: Scene, *, item_store: dict["UUID", "Data"] | None = None) -> None:
+    def __init__(self, scene: Scene, *, item_store: dict["UUID", "Data"] | None = None, saved_views: Mapping[str, "CameraSettings"] | None = None) -> None:
         """Attach the scene to the document's item store without copying data.
 
         Parameters
@@ -57,6 +62,8 @@ class SceneDocument:
             The working Core scene.
         item_store
             An optional store that can also contain unplaced items.
+        saved_views
+            Initial bookmarks keyed by their nonempty, trimmed names.
 
         Examples
         --------
@@ -67,8 +74,12 @@ class SceneDocument:
         True
 
         """
+        views = dict(saved_views) if saved_views is not None else {}
+        if any(not name or name != name.strip() for name in views):
+            raise ValueError("Saved views require nonempty names without leading or trailing spaces.")
         object.__setattr__(self, "_items", scene.attach_item_store(item_store))
         object.__setattr__(self, "scene", scene)
+        object.__setattr__(self, "_saved_views", views)
 
     @property
     def item_store(self) -> Mapping["UUID", "Data"]:
@@ -86,6 +97,26 @@ class SceneDocument:
 
         """
         return MappingProxyType(self._items)
+
+    @property
+    def saved_views(self) -> Mapping[str, "CameraSettings"]:
+        """The document's named camera settings in a read-only mapping.
+
+        Returns
+        -------
+        Mapping[str, CameraSettings]
+            The saved settings keyed by view name.
+
+        Examples
+        --------
+        >>> from compas_desktop.interaction import Camera
+        >>> settings = Camera().settings
+        >>> document = SceneDocument(Scene(), saved_views={"Overview": settings})
+        >>> document.saved_views["Overview"] == settings
+        True
+
+        """
+        return MappingProxyType(self._saved_views)
 
     def _insert_items(self, items: Iterable["Data"]) -> tuple["Data", ...]:
         """Put unplaced data in the store, copying items whose GUID is already in use.
@@ -166,4 +197,5 @@ class DocumentChange(Enum):
     OBJECT_NAME = auto()
     ITEMS = auto()
     ANNOTATIONS = auto()
+    SAVED_VIEWS = auto()
     SCENE = auto()

@@ -1,11 +1,14 @@
 """Camera math shared by mouse, keyboard, and UI actions."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from dataclasses import replace
 from enum import StrEnum
+from math import atan2
 from math import cos
 from math import degrees
 from math import exp
+from math import hypot
 from math import isfinite
 from math import pi
 from math import radians
@@ -78,6 +81,61 @@ class CameraSettings:
     yaw: float
     pitch: float
     field_of_view: float
+
+    @property
+    def position(self) -> tuple[float, float, float]:
+        """The camera eye in world coordinates, in scene units.
+
+        Returns
+        -------
+        tuple[float, float, float]
+            The X, Y, and Z coordinates of the eye.
+
+        Examples
+        --------
+        >>> settings = CameraSettings(View.RIGHT, (1, 2, 3), 4, 0, 0, 40)
+        >>> settings.position
+        (5.0, 2.0, 3.0)
+
+        """
+        yaw_degrees, pitch_degrees = (self.yaw, self.pitch) if self.view == View.PERSPECTIVE else _ANGLES[self.view]
+        yaw, pitch = radians(yaw_degrees), radians(pitch_degrees)
+        x, y, z = self.target
+        horizontal = self.distance * cos(pitch)
+        return (x + horizontal * cos(yaw), y + horizontal * sin(yaw), z + self.distance * sin(pitch))
+
+    def with_position(self, position: Iterable[float], target: Iterable[float]) -> "CameraSettings":
+        """Aim a perspective camera from a world-space position toward a target.
+
+        Parameters
+        ----------
+        position
+            Three finite world-space coordinates for the camera eye.
+        target
+            Three finite world-space coordinates to look at, distinct from the eye.
+
+        Returns
+        -------
+        CameraSettings
+            The new perspective camera settings with the current field of view.
+
+        Examples
+        --------
+        >>> settings = Camera().settings.with_position((4, 2, 3), (1, 2, 3))
+        >>> settings.position
+        (4.0, 2.0, 3.0)
+
+        """
+        eye, aim = tuple(map(float, position)), tuple(map(float, target))
+        if len(eye) != 3 or len(aim) != 3 or not all(map(isfinite, (*eye, *aim))):
+            raise ValueError("Camera position and target must each contain three finite coordinates.")
+        x, y, z = (first - second for first, second in zip(eye, aim, strict=True))
+        horizontal = hypot(x, y)
+        distance = hypot(horizontal, z)
+        if not isfinite(distance) or distance == 0:
+            raise ValueError("Camera position and target need a positive, finite distance between them.")
+        yaw = degrees(atan2(y, x)) if horizontal else self.yaw
+        return replace(self, view=View.PERSPECTIVE, target=aim, distance=distance, yaw=yaw, pitch=degrees(atan2(z, horizontal)))
 
     def with_view(self, view: View) -> "CameraSettings":
         """Return these settings aligned to the requested view preset.

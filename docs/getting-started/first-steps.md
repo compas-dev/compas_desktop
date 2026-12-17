@@ -47,7 +47,7 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | --- | --- |
 | File | New Document, Open Document, Save Document, and Save Document As. New and Open prompt when the current document has unsaved changes. |
 | Edit | Undo, Redo, Document History, Delete Selected, and object visibility. |
-| View | Camera, rendering modes, Cutting Planes, framing, grid and axes, appearance, and sidebar controls. |
+| View | Camera, saved views, rendering modes, Cutting Planes, framing, grid and axes, appearance, and sidebar controls. |
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
 | Data | Import, export, geometry creation, and placement of selected items. |
 | Scene | Scene export, object insertion, hierarchy commands, object settings, and transformation edits. |
@@ -62,6 +62,12 @@ Choose **Help → All Actions…** to search the registered commands, including 
 Focus Selected frames the visible selected geometry. Isolate Selected displays and frames just that geometry, including visible descendants of selected groups. End Isolation restores and fits the full visible scene. Isolation is a temporary view setting. Hide Selected and Show All edit the document and can be undone. Show All also ends active isolation and fits the whole scene. The right sidebar contains **Scene**, **Data**, **Annotations**, and **Cutting Planes**. The left toggle is enabled in layouts that place a panel on the left.
 
 The **View** menu uses dividers between sections and groups plane commands under **Cutting Planes**. **Shaded** applies directional lighting to face colors and is the default. **Flat Color** uses the authored colors without lighting. **Wireframe** draws the original edges of visible mesh faces and keeps visible lines and markers pickable. **Ghosted** displays scene faces, strokes, and markers at 50% opacity. Change the mode from Python with `viewer.set_render_mode(RenderMode.GHOSTED)` or set `ViewportConfig(initial_render_mode=RenderMode.GHOSTED)` at startup.
+
+## Position and save the camera
+
+Choose **View → Set Camera Position…** to enter the camera position and the target it looks at. Both use world coordinates in scene units. Applying these coordinates sets a perspective view using the current field of view.
+
+Choose **View → Saved Views…**, enter a name, and click **Save Current View**. Select a saved view and click **Restore** or double-click its name. Both perspective and orthographic views can be saved. Saving, replacing, and removing a saved view can be undone. **Save Document** writes the named views to the `.compasscene` archive so you can restore them after reopening.
 
 ## Window and viewport configuration
 

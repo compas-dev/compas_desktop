@@ -321,6 +321,23 @@ def test_mesh_drawing_uses_independent_component_sets_and_colors():
     assert renderer.draw(scene).object_guids == {target.guid}
 
 
+@pytest.mark.parametrize("position", [(4, -5, 6), (1, 2, 9), (1, 2, -3)])
+def test_camera_looks_from_position_to_target(position):
+    camera = Camera(View.FRONT, field_of_view=55)
+    target = (1, 2, 3)
+    settings = camera.settings.with_position(position, target)
+    camera.set_settings(settings)
+    assert camera.settings.view is View.PERSPECTIVE
+    assert camera.settings.field_of_view == 55
+    assert camera.settings.position == pytest.approx(position)
+    clip = camera.matrix(800, 600) @ (*target, 1)
+    np.testing.assert_allclose(clip[:2] / clip[3], (0, 0), atol=1e-6)
+    with pytest.raises(ValueError, match="positive, finite distance"):
+        settings.with_position(target, target)
+    with pytest.raises(ValueError, match="three finite coordinates"):
+        settings.with_position((1, 2, float("inf")), target)
+
+
 def test_top_view_fits_geometry_in_a_portrait_viewport():
     camera = Camera()
     corners = np.array([[-3, -2, 1], [3, 2, 1]], dtype=np.float32)

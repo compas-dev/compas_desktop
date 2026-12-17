@@ -34,6 +34,7 @@ from .editor import InsertObjects
 from .editor import SceneDocument
 from .editor.annotation_commands import AddAnnotation
 from .editor.mesh_vertex_colors import SetMeshVertexColors
+from .editor.saved_view import SetSavedView
 from .extensions import ExtensionRegistry
 from .extensions import Sidebar
 from .extensions import ViewerExtension
@@ -51,6 +52,8 @@ from .theme import Theme
 from .theme import ViewportColors
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from PySide6.QtCore import SignalInstance
     from PySide6.QtWidgets import QMainWindow
 
@@ -236,7 +239,7 @@ class Viewer:
 
         """
         scene = self.scene
-        return self.editor.is_modified or (self.document_path is None and bool(scene.objects or scene.annotations or getattr(scene, "annotation_groups", ())))
+        return self.editor.is_modified or (self.document_path is None and bool(scene.objects or scene.annotations or self.saved_views or getattr(scene, "annotation_groups", ())))
 
     @property
     def render_mode(self) -> RenderMode:
@@ -351,6 +354,22 @@ class Viewer:
 
         """
         return self._viewport.camera_settings
+
+    @property
+    def saved_views(self) -> "Mapping[str, CameraSettings]":
+        """The saved camera settings for the active document, keyed by view name.
+
+        Returns
+        -------
+        Mapping[str, CameraSettings]
+            A read-only view of the active document's bookmarks.
+
+        Examples
+        --------
+        >>> viewer.saved_views["Overview"]  # doctest: +SKIP
+
+        """
+        return self.editor.document.saved_views
 
     @property
     def grid_settings(self) -> GridSettings:
@@ -1273,6 +1292,80 @@ class Viewer:
 
         """
         self._viewport.set_camera_settings(settings)
+
+    def set_camera_position(self, position: Iterable[float], target: Iterable[float]) -> None:
+        """Set a perspective camera using a world-space eye and target.
+
+        Parameters
+        ----------
+        position
+            The three world-space coordinates of the camera eye.
+        target
+            The three world-space coordinates to look at.
+
+        Examples
+        --------
+        >>> viewer.set_camera_position((6, -8, 4), (0, 0, 1))  # doctest: +SKIP
+
+        """
+        self.set_camera_settings(self.camera_settings.with_position(position, target))
+
+    def save_view(self, name: str) -> bool:
+        """Store the current camera under a name, replacing that name if it exists.
+
+        Parameters
+        ----------
+        name
+            The view name. Leading and trailing whitespace is removed.
+
+        Returns
+        -------
+        bool
+            Whether the document's saved views changed.
+
+        Examples
+        --------
+        >>> viewer.save_view("Overview")  # doctest: +SKIP
+        True
+
+        """
+        return self.editor.execute(SetSavedView(name, self.camera_settings), label=f"Save view {name.strip()}")
+
+    def restore_view(self, name: str) -> None:
+        """Restore a named camera view in the active document.
+
+        Parameters
+        ----------
+        name
+            The name of an existing saved view.
+
+        Examples
+        --------
+        >>> viewer.restore_view("Overview")  # doctest: +SKIP
+
+        """
+        self.set_camera_settings(self.saved_views[name.strip()])
+
+    def remove_saved_view(self, name: str) -> bool:
+        """Remove a saved camera view in one undoable edit.
+
+        Parameters
+        ----------
+        name
+            The name of the view to remove.
+
+        Returns
+        -------
+        bool
+            Whether the named view was removed.
+
+        Examples
+        --------
+        >>> viewer.remove_saved_view("Overview")  # doctest: +SKIP
+        True
+
+        """
+        return self.editor.execute(SetSavedView(name, None), label=f"Remove saved view {name.strip()}")
 
     def set_grid_settings(self, settings: GridSettings) -> None:
         """Replace the viewport grid settings.

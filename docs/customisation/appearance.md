@@ -20,6 +20,19 @@ viewer.show()
 
 Use an existing [SceneDocument][compas_desktop.SceneDocument] as `document`. Change the appearance of an open window with `viewer.set_appearance("dark")`. Pass `"system"` to follow the Qt system color scheme.
 
+## Position and save the camera
+
+Specify the camera's position and target in world coordinates to set a perspective view. Save that camera under a name and restore it while working in the document.
+
+```pycon
+>>> viewer.set_camera_position((6, -8, 4), (0, 0, 1))  # doctest: +SKIP
+>>> viewer.save_view("Overview")  # doctest: +SKIP
+True
+>>> viewer.restore_view("Overview")  # doctest: +SKIP
+```
+
+`viewer.camera_settings.position` returns the camera position. Use `viewer.saved_views` to inspect the active document's named settings and `viewer.remove_saved_view(name)` to remove one. Saving a document preserves its named views. For the desktop controls, see [Position and save the camera](../getting-started/first-steps.md#position-and-save-the-camera).
+
 ## Override viewport colors
 
 Use [ViewportColors][compas_desktop.ViewportColors] for the background, grid, X axis, Y axis, or selection highlight. Values are RGB triples with channels from zero to one. Every unspecified role inherits the active theme.

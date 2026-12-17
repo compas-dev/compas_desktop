@@ -356,7 +356,8 @@ class DocumentEditor:
                 changes.add(change)
         finally:
             if changes:
-                self._notify(next(change for change in (DocumentChange.SCENE, DocumentChange.ANNOTATIONS, DocumentChange.ITEMS, DocumentChange.OBJECT_NAME) if change in changes))
+                order = (DocumentChange.SCENE, DocumentChange.ANNOTATIONS, DocumentChange.ITEMS, DocumentChange.OBJECT_NAME, DocumentChange.SAVED_VIEWS)
+                self._notify(next(change for change in order if change in changes))
         return bool(changes)
 
     def refresh_scene(self) -> None:

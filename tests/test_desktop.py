@@ -4735,6 +4735,95 @@ def test_settings_actions_commit_dialog_values_and_cancel(monkeypatch, masonry_d
         viewer.window.close()
 
 
+def test_camera_position_dialog_applies_distinct_position_and_target(monkeypatch):
+    viewer = Viewer(SceneDocument(Scene()))
+    initial = viewer.camera_settings
+    action = _menu_action(viewer, "View", "Set Camera Position…")
+
+    def configure(dialog):
+        buttons = dialog.findChild(QDialogButtonBox)
+        accept = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        for field in ("target", "position"):
+            for axis, number in zip("xyz", (1, 2, 3), strict=True):
+                dialog.findChild(QDoubleSpinBox, f"camera.{field}_{axis}").setValue(number)
+        assert not accept.isEnabled()
+        dialog.findChild(QDoubleSpinBox, "camera.position_x").setValue(7)
+        assert accept.isEnabled()
+        return result
+
+    try:
+        monkeypatch.setattr(QDialog, "exec", configure)
+        result = QDialog.DialogCode.Rejected
+        action.trigger()
+        assert viewer.camera_settings == initial
+        result = QDialog.DialogCode.Accepted
+        action.trigger()
+        settings = viewer.camera_settings
+        assert settings.view is View.PERSPECTIVE
+        assert settings.position == pytest.approx((7, 2, 3))
+        assert settings.target == (1, 2, 3)
+        assert settings.field_of_view == initial.field_of_view
+        assert not viewer.has_unsaved_changes
+    finally:
+        viewer.window.close()
+
+
+def test_saved_views_menu_restores_camera_and_edits_undo_and_reopen(tmp_path, monkeypatch):
+    viewer = Viewer(SceneDocument(Scene()))
+    path = tmp_path / "saved-views.compasscene"
+    viewer.save_document(path)
+    viewer.set_camera_position((6, -8, 4), (0, 0, 1))
+    overview = viewer.camera_settings
+    action = _menu_action(viewer, "View", "Saved Views…")
+
+    def add_view(dialog):
+        dialog.findChild(QLineEdit, "savedViews.name").setText("  Overview  ")
+        dialog.findChild(QPushButton, "savedViews.save").click()
+        views = dialog.findChild(QListWidget, "savedViews.list")
+        assert views.currentItem().text() == "Overview"
+        return QDialog.DialogCode.Rejected
+
+    def restore_view(dialog):
+        views = dialog.findChild(QListWidget, "savedViews.list")
+        views.setCurrentRow(0)
+        dialog.findChild(QPushButton, "savedViews.restore").click()
+        return dialog.result()
+
+    def remove_view(dialog):
+        views = dialog.findChild(QListWidget, "savedViews.list")
+        views.setCurrentRow(0)
+        dialog.findChild(QPushButton, "savedViews.remove").click()
+        assert [views.item(row).text() for row in range(views.count())] == ["Plan"]
+        return QDialog.DialogCode.Rejected
+
+    try:
+        monkeypatch.setattr(QDialog, "exec", add_view)
+        action.trigger()
+        assert viewer.saved_views == {"Overview": overview} and viewer.has_unsaved_changes
+        viewer.set_view(View.TOP)
+        plan = viewer.camera_settings
+        assert viewer.save_view("Plan")
+        assert viewer.editor.seek(0) and not viewer.saved_views
+        assert viewer.editor.seek(2) and viewer.saved_views == {"Overview": overview, "Plan": plan}
+        viewer.save_document()
+        assert not viewer.has_unsaved_changes
+
+        monkeypatch.setattr(QDialog, "exec", restore_view)
+        action.trigger()
+        assert viewer.camera_settings == overview and not viewer.has_unsaved_changes
+        monkeypatch.setattr(QDialog, "exec", remove_view)
+        action.trigger()
+        assert "Overview" not in viewer.saved_views and viewer.has_unsaved_changes
+        assert viewer.editor.undo() and viewer.saved_views["Overview"] == overview
+        assert viewer.editor.redo() and "Overview" not in viewer.saved_views
+        viewer.open_document(path)
+        assert tuple(viewer.saved_views) == ("Overview", "Plan")
+        viewer.restore_view("Plan")
+        assert viewer.camera_settings == plan and not viewer.has_unsaved_changes
+    finally:
+        viewer.window.close()
+
+
 def test_selection_actions_and_undo_restore_order_bindings_and_visibility(monkeypatch):
     scene = Scene(context="ViewerPrototype")
     mesh = Box(1, 1, 1).to_tessellation().to_mesh()

@@ -14,6 +14,8 @@ from compas.scene import PointObject
 from compas.scene import Scene
 from compas.scene import TextAnnotation
 from compas_desktop import SceneDocument
+from compas_desktop.interaction import Camera
+from compas_desktop.interaction import View
 from compas_desktop.persistence import SceneFileStore
 from compas_desktop.persistence import load_scene_json
 
@@ -59,6 +61,26 @@ def test_failed_save_leaves_existing_document_readable(tmp_path, monkeypatch):
         store.save(SceneDocument(scene), path)
     assert store.load(path).scene.name == "Wall"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_scene_archive_round_trips_named_camera_settings(tmp_path):
+    camera = Camera()
+    views = {
+        "Overview": camera.settings.with_position((7, -8, 9), (1, 2, 3)),
+        "Plan": camera.settings.with_view(View.TOP),
+    }
+    store = SceneFileStore()
+    path = tmp_path / "views.compasscene"
+    store.save(SceneDocument(Scene(), saved_views=views), path)
+    restored = store.load(path)
+    assert tuple(restored.saved_views) == tuple(views)
+    assert restored.saved_views == views
+
+    legacy = tmp_path / "legacy.compasscene"
+    with ZipFile(path) as archive, ZipFile(legacy, "w") as copy:
+        for filename in ("scene.json", "items.json"):
+            copy.writestr(filename, archive.read(filename))
+    assert not store.load(legacy).saved_views
 
 
 def test_document_persists_unplaced_items_and_can_reuse_them_after_open(tmp_path):

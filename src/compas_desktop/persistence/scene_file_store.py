@@ -1,7 +1,10 @@
 """Store a Core scene and its independently serialized bindings in one file."""
 
 from contextlib import nullcontext
+from dataclasses import asdict
 from itertools import chain
+from json import dumps
+from json import loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -17,6 +20,9 @@ from compas.geometry import brep_json_context
 from compas.scene import Scene
 
 from ..editor import SceneDocument
+from ..interaction import Camera
+from ..interaction import CameraSettings
+from ..interaction import View
 
 
 class SceneFileStore:
@@ -59,7 +65,7 @@ class SceneFileStore:
         self._brep_backend = brep_backend
 
     def load(self, path: Path) -> SceneDocument:
-        """Load a scene with its document-owned item store, including unplaced data.
+        """Load a scene with its item store and any saved camera views.
 
         Parameters
         ----------
@@ -87,6 +93,7 @@ class SceneFileStore:
             with ZipFile(path) as archive:
                 scene = json_loads(archive.read("scene.json").decode("utf-8"))
                 items = self._decode_data(archive.read("items.json").decode("utf-8"))
+                views = _decode_saved_views(archive.read("views.json")) if "views.json" in archive.namelist() else {}
         except (BadZipFile, KeyError) as error:
             raise ValueError(f"Invalid COMPAS scene archive: {path.name}.") from error
         except DecoderError as error:
@@ -98,7 +105,7 @@ class SceneFileStore:
         item_store = {item.guid: item for item in items}
         if len(item_store) != len(items):
             raise ValueError("Duplicate item GUID in the scene archive.")
-        document = SceneDocument(scene, item_store=item_store)
+        document = SceneDocument(scene, item_store=item_store, saved_views=views)
         _check_bindings(scene)
         return document
 
@@ -158,7 +165,7 @@ class SceneFileStore:
             return json_loads(payload)
 
     def save(self, document: SceneDocument, path: Path) -> None:
-        """Atomically save the scene and every item in the document store.
+        """Atomically save the scene, its items, and its named camera views.
 
         Parameters
         ----------
@@ -184,12 +191,51 @@ class SceneFileStore:
         _check_bindings(scene)
         description = json_dumps(scene)
         bindings = json_dumps(list(document.item_store.values()))
+        views = dumps({name: asdict(settings) for name, settings in document.saved_views.items()}, allow_nan=False) if document.saved_views else None
         with TemporaryDirectory(dir=path.parent) as directory:
             staged = Path(directory) / path.name
             with ZipFile(staged, "w", compression=ZIP_DEFLATED) as archive:
                 archive.writestr("scene.json", description)
                 archive.writestr("items.json", bindings)
+                if views is not None:
+                    archive.writestr("views.json", views)
             staged.replace(path)
+
+
+def _decode_saved_views(payload: bytes) -> dict[str, CameraSettings]:
+    """Read and validate the optional camera bookmarks in a scene archive.
+
+    Parameters
+    ----------
+    payload
+        The JSON bytes from the archive's views member.
+
+    Returns
+    -------
+    dict[str, CameraSettings]
+        The saved settings keyed by name in their original order.
+
+    Examples
+    --------
+    >>> settings = Camera().settings
+    >>> _decode_saved_views(dumps({"Overview": asdict(settings)}).encode()) == {"Overview": settings}
+    True
+
+    """
+    camera = Camera()
+    try:
+        records = loads(payload)
+        if not isinstance(records, dict):
+            raise TypeError("Expected saved views keyed by name.")
+        views = {}
+        for name, data in records.items():
+            x, y, z = map(float, data["target"])
+            settings = CameraSettings(**(data | {"view": View(data["view"]), "target": (x, y, z)}))
+            camera.set_settings(settings)
+            views[name] = settings
+        return views
+    except (KeyError, OverflowError, TypeError, ValueError) as error:
+        raise ValueError(f"Invalid saved camera views. {error}") from error
 
 
 def _check_bindings(scene: Scene) -> set[UUID]:
