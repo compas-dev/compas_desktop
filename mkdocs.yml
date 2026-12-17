@@ -118,6 +118,7 @@ nav:
           - Analytic Solids: examples/analytic-solids.md
           - Boundary Representations: examples/boundary-representations.md
           - Graphs: examples/graphs.md
+          - Gaussian Splats: examples/gaussian-splats.md
           - Volumetric Meshes: examples/volumetric-meshes.md
   - Customisation:
       - Overview: customisation/index.md

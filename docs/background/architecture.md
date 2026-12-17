@@ -97,6 +97,8 @@ A Desktop drawing handler accepts the owning Scene, scene object, and an optiona
 
 `PlanarRegionObject` supplies a fill and separate boundary channel, with Wireframe following the original outer and hole loops. `PolyhedronObject` draws the solid's indexed boundary through the mesh renderer and retains its original face, edge, and vertex keys. `PointcloudObject` draws one depth-tested point batch per occurrence. The cloud respects occurrence-level picking and display settings. Distance measurement uses the existing marker and topology targets.
 
+Core binds `GaussianSplats` through `GeometryObject`. The Desktop renderer transforms the centers and scaled axes into world space. A separate OpenGL pass projects each Gaussian into an ellipse, sorts splats by depth, and blends them against opaque geometry. Picking tests the same projected footprint, and framing includes the world-space kernel extents. See [Gaussian Splats](../examples/gaussian-splats.md) for import and storage.
+
 Core `FrameObject`, `PlaneObject`, and `VectorObject` provide settings for reference geometry in the scene. Their renderers draw the frame axes, the finite plane patch, and the anchored vector. Plane Wireframe uses the square perimeter. Vector and normal shafts use world-space strokes with screen-space arrowheads. The Viewer shares the projected arrowhead polygons between painting and picking.
 
 ## Configuration, assets, and storage
