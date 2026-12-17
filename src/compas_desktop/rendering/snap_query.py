@@ -1,23 +1,88 @@
 """Index measurement points and occluding faces for a fixed camera view."""
 
+from dataclasses import dataclass
 from math import ceil
 from math import log2
 from typing import TYPE_CHECKING
+from typing import Literal
+from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial import KDTree
 
+from compas.scene import ComponentAnchor
+
 from .viewport_helpers import grid_snap_points
 from .window_picking import _clip_depth
 
 if TYPE_CHECKING:
+    from compas.scene.annotations import ComponentKey
+
     from ..config import GridSettings
 
 type WorldPoint = tuple[float, float, float]
+type AnchorHit = tuple[WorldPoint, ComponentAnchor]
 
 _SNAP_RADIUS = 10.0
 _DEPTH_TOLERANCE = 1e-6
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorPoints:
+    """Pair displayed point positions with their stable Core identities.
+
+    Parameters
+    ----------
+    guid
+        The occurrence that owns the points.
+    kind
+        The component type stored in the dimension.
+    positions
+        The world coordinates of the displayed points.
+    keys
+        One stable key per point for nodes and vertices.
+
+    Examples
+    --------
+    >>> from uuid import uuid4
+    >>> batch = AnchorPoints(uuid4(), "node", np.zeros((1, 3), dtype=np.float32), ("start",))
+    >>> batch.keys
+    ('start',)
+
+    """
+
+    guid: UUID
+    kind: Literal["point", "node", "vertex"]
+    positions: NDArray[np.float32]
+    keys: tuple["ComponentKey", ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorLine:
+    """Track the source parameters at the ends of a displayed line.
+
+    Parameters
+    ----------
+    guid
+        The occurrence that owns the line.
+    positions
+        The world coordinates of the displayed endpoints.
+    parameters
+        The parameters on the source line corresponding to the endpoints.
+
+    Examples
+    --------
+    >>> from uuid import uuid4
+    >>> line = AnchorLine(uuid4(), np.array([[0, 0, 0], [2, 0, 0]], dtype=np.float32))
+    >>> line.parameters
+    (0.0, 1.0)
+
+    """
+
+    guid: UUID
+    positions: NDArray[np.float32]
+    parameters: tuple[float, float] = (0.0, 1.0)
 
 
 class SnapQuery:
@@ -33,6 +98,10 @@ class SnapQuery:
         The world-to-clip transform.
     viewport
         The viewport dimensions in logical pixels.
+    anchors
+        The semantic batches occupying the input point rows, in order, for associative picking.
+    lines
+        Displayed segments that can supply a line anchor.
 
     Examples
     --------
@@ -43,7 +112,16 @@ class SnapQuery:
 
     """
 
-    def __init__(self, points: NDArray[np.float32], triangles: NDArray[np.float32], matrix: NDArray[np.float32], viewport: tuple[int, int]) -> None:
+    def __init__(
+        self,
+        points: NDArray[np.float32],
+        triangles: NDArray[np.float32],
+        matrix: NDArray[np.float32],
+        viewport: tuple[int, int],
+        *,
+        anchors: tuple[AnchorPoints, ...] = (),
+        lines: tuple[AnchorLine, ...] = (),
+    ) -> None:
         """Project eligible points and group the visible faces by screen extent.
 
         Parameters
@@ -56,6 +134,10 @@ class SnapQuery:
             The world-to-clip transform.
         viewport
             The viewport dimensions in logical pixels.
+        anchors
+            The semantic point batches, aligned with the input rows.
+        lines
+            The semantic line segments to project.
 
         Examples
         --------
@@ -66,8 +148,12 @@ class SnapQuery:
         """
         self.matrix = matrix
         self.viewport = viewport
-        self._points, self._screen = _visible_points(points, matrix, viewport)
+        self._point_rows, self._screen = _visible_points(points, matrix, viewport)
+        self._points = points[self._point_rows]
         self._point_tree = KDTree(self._screen[:, :2], leafsize=16, compact_nodes=False, balanced_tree=False)
+        self._anchors = anchors
+        self._anchor_starts = np.cumsum([0, *(len(batch.positions) for batch in anchors)])
+        self._lines, self._line_screen, self._line_fractions, self._line_w = _project_lines(lines, matrix, viewport)
         faces = _project_faces(triangles, matrix, viewport)
         lower = np.maximum(faces[..., :2].min(axis=1), 0)
         upper = np.minimum(faces[..., :2].max(axis=1), viewport)
@@ -116,9 +202,96 @@ class SnapQuery:
         if grid.visible:
             ndc = np.array([2 * x / width - 1, 1 - 2 * y / height])
             grid_world = grid_snap_points(grid, self.matrix, ndc)
-            grid_world, grid_screen = _visible_points(grid_world, self.matrix, self.viewport)
-            world = np.concatenate((world, grid_world))
+            grid_rows, grid_screen = _visible_points(grid_world, self.matrix, self.viewport)
+            world = np.concatenate((world, grid_world[grid_rows]))
             screen = np.concatenate((screen, grid_screen))
+        index = self._closest_visible(position, screen)
+        if index is None:
+            return None
+        wx, wy, wz = world[index]
+        return float(wx), float(wy), float(wz)
+
+    def anchor_at(self, position: tuple[float, float]) -> AnchorHit | None:
+        """Return a visible component anchor and its world point near the cursor.
+
+        Parameters
+        ----------
+        position
+            The cursor in logical pixels.
+
+        Returns
+        -------
+        AnchorHit | None
+            A snapped world point and its stable anchor, if one is close enough.
+
+        Examples
+        --------
+        >>> from uuid import uuid4
+        >>> line = AnchorLine(uuid4(), np.array([[0, 0, 0], [1, 0, 0]], dtype=np.float32))
+        >>> query = SnapQuery(np.empty((0, 3)), np.empty((0, 3, 3)), np.eye(4, dtype=np.float32), (100, 100), lines=(line,))
+        >>> point, anchor = query.anchor_at((75, 50))
+        >>> point, anchor.parameter
+        ((0.5, 0.0, 0.0), 0.5)
+
+        """
+        x, y = position
+        width, height = self.viewport
+        if not (0 <= x < width and 0 <= y < height):
+            return None
+        nearby = self._point_tree.query_ball_point(position, _SNAP_RADIUS) if self._anchors else []
+        first, last = self._line_screen.transpose(1, 0, 2)
+        direction = last - first
+        span = direction[:, :2]
+        length_squared = np.einsum("ij,ij->i", span, span)
+        along = np.einsum("ij,ij->i", np.asarray(position) - first[:, :2], span)
+        fractions = np.clip(np.divide(along, length_squared, out=np.zeros_like(along), where=length_squared > 0), 0, 1)
+        candidates = first + fractions[:, None] * direction
+        index = self._closest_visible(position, np.concatenate((self._screen[nearby], candidates)))
+        if index is None:
+            return None
+        if index < len(nearby):
+            row = nearby[index]
+            source = self._point_rows[row]
+            batch = int(np.searchsorted(self._anchor_starts, source, side="right")) - 1
+            anchors = self._anchors[batch]
+            component = anchors.keys[source - self._anchor_starts[batch]] if anchors.keys else None
+            wx, wy, wz = self._points[row]
+            return (float(wx), float(wy), float(wz)), ComponentAnchor(anchors.guid, anchors.kind, component=component)
+
+        line_index = index - len(nearby)
+        line = self._lines[line_index]
+        fraction = fractions[line_index]
+        w0, w1 = self._line_w[line_index]
+        # A fraction measured in pixels must be converted back to a world-space fraction.
+        fraction = fraction * w0 / ((1 - fraction) * w1 + fraction * w0)
+        start, end = self._line_fractions[line_index]
+        along_line = float(start + fraction * (end - start))
+        wx, wy, wz = line.positions[0] + along_line * (line.positions[1] - line.positions[0])
+        t0, t1 = line.parameters
+        return (float(wx), float(wy), float(wz)), ComponentAnchor(line.guid, "line", parameter=t0 + along_line * (t1 - t0))
+
+    def _closest_visible(self, position: tuple[float, float], screen: NDArray[np.float64]) -> int | None:
+        """Rank nearby candidates by cursor distance and reject occluded ones.
+
+        Parameters
+        ----------
+        position
+            The cursor in logical pixels.
+        screen
+            The candidate screen coordinates and their normalized depths.
+
+        Returns
+        -------
+        int | None
+            The index of the nearest visible candidate.
+
+        Examples
+        --------
+        >>> query = SnapQuery(np.empty((0, 3)), np.empty((0, 3, 3)), np.eye(4, dtype=np.float32), (100, 100))
+        >>> query._closest_visible((50, 50), np.array([[50, 50, 0]]))
+        0
+
+        """
         distances = np.sum((screen[:, :2] - position) ** 2, axis=1)
         close = np.flatnonzero(distances <= _SNAP_RADIUS**2)
         if not len(close):
@@ -128,10 +301,7 @@ class SnapQuery:
         face_indices = [indices[tree.query_ball_point(position, radius + _SNAP_RADIUS, p=np.inf)] for radius, indices, tree in self._face_trees]
         faces = self._faces[np.concatenate(face_indices)] if face_indices else self._faces
         nearest = _first_visible(screen[order], faces)
-        if nearest is None:
-            return None
-        wx, wy, wz = world[order[nearest]]
-        return float(wx), float(wy), float(wz)
+        return int(order[nearest]) if nearest is not None else None
 
 
 def project_snap_point(point: WorldPoint, matrix: NDArray[np.float32], viewport: tuple[int, int]) -> tuple[float, float] | None:
@@ -189,9 +359,7 @@ def _screen_coordinates(clip: NDArray[np.float64], viewport: tuple[int, int]) ->
     return clip[..., :3] / clip[..., 3:] * (width / 2, -height / 2, 1) + (width / 2, height / 2, 0)
 
 
-def _visible_points(
-    points: NDArray[np.float32] | NDArray[np.float64], matrix: NDArray[np.float32], viewport: tuple[int, int]
-) -> tuple[NDArray[np.float32] | NDArray[np.float64], NDArray[np.float64]]:
+def _visible_points(points: NDArray[np.float32] | NDArray[np.float64], matrix: NDArray[np.float32], viewport: tuple[int, int]) -> tuple[NDArray[np.intp], NDArray[np.float64]]:
     """Project only points inside the camera's clip volume.
 
     Parameters
@@ -206,18 +374,63 @@ def _visible_points(
     Returns
     -------
     tuple[NDArray, NDArray]
-        Corresponding world-space and projected coordinates.
+        Source row indices and their projected coordinates.
 
     Examples
     --------
-    >>> world, screen = _visible_points(np.array([[0.0, 0.0, 0.0]]), np.eye(4, dtype=np.float32), (100, 100))
+    >>> rows, screen = _visible_points(np.array([[0.0, 0.0, 0.0]]), np.eye(4, dtype=np.float32), (100, 100))
     >>> screen.tolist()
     [[50.0, 50.0, 0.0]]
 
     """
     clip = points @ matrix[:, :3].astype(np.float64).T + matrix[:, 3]
     keep = (clip[:, 3] > 0) & (np.abs(clip[:, :3]) <= clip[:, 3:]).all(axis=1)
-    return points[keep], _screen_coordinates(clip[keep], viewport)
+    return np.flatnonzero(keep), _screen_coordinates(clip[keep], viewport)
+
+
+def _project_lines(
+    lines: tuple[AnchorLine, ...], matrix: NDArray[np.float32], viewport: tuple[int, int]
+) -> tuple[tuple[AnchorLine, ...], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Project semantic lines and preserve their parameters through camera clipping.
+
+    Parameters
+    ----------
+    lines
+        The source segments in world coordinates.
+    matrix
+        The world-to-clip transform.
+    viewport
+        The viewport dimensions in logical pixels.
+
+    Returns
+    -------
+    tuple[tuple[AnchorLine, ...], NDArray, NDArray, NDArray]
+        Visible segments, projected endpoints, world fractions, and homogeneous weights.
+
+    Examples
+    --------
+    >>> from uuid import uuid4
+    >>> line = AnchorLine(uuid4(), np.array([[0, 0, -2], [1, 0, 0]], dtype=np.float32))
+    >>> _project_lines((line,), np.eye(4, dtype=np.float32), (100, 100))[2].tolist()
+    [[0.5, 1.0]]
+
+    """
+    visible = []
+    endpoints, fractions, weights = [], [], []
+    transform = matrix.astype(np.float64)
+    for line in lines:
+        clip = line.positions @ transform[:, :3].T + transform[:, 3]
+        clipped = _clip_depth(clip)
+        if not len(clipped) or (clipped[:, 3] <= 0).any():
+            continue
+        direction = clip[1] - clip[0]
+        span = direction @ direction
+        bounds = np.clip((clipped - clip[0]) @ direction / span, 0, 1) if span else np.zeros(2)
+        visible.append(line)
+        endpoints.append(_screen_coordinates(clipped, viewport))
+        fractions.append(bounds)
+        weights.append(clipped[:, 3])
+    return tuple(visible), np.asarray(endpoints).reshape(-1, 2, 3), np.asarray(fractions).reshape(-1, 2), np.asarray(weights).reshape(-1, 2)
 
 
 def _project_faces(triangles: NDArray[np.float32], matrix: NDArray[np.float32], viewport: tuple[int, int]) -> NDArray[np.float64]:

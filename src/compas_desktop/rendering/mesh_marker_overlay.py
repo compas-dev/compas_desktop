@@ -55,7 +55,7 @@ class MeshMarkerOverlay:
         faces: Mapping[UUID, range],
         face_keys: Mapping[UUID, FaceVertexKeys],
     ) -> None:
-        """Upload marker rows and exact per-primitive incidence.
+        """Upload marker rows, their footprint shapes, and per-primitive incidence.
 
         Parameters
         ----------
@@ -84,6 +84,7 @@ class MeshMarkerOverlay:
                 rows[:, :3] = batch.rows[:, :3]
                 rows[:, 3] = batch.size
                 rows[:, 4:7] = batch.rows[:, 3:]
+                rows[:, 7] = batch.round_points
                 marker_rows.append(rows)
                 start += len(rows)
 

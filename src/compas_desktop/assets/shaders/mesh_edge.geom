@@ -4,8 +4,11 @@ layout(triangle_strip, max_vertices = 4) out;
 invariant gl_Position;
 in vec3 object_color[];
 out vec3 edge_color;
+noperspective out vec2 edge_offset;
+flat out float edge_half_length;
 uniform vec2 viewport_size;
 uniform float line_width;
+uniform bool round_caps;
 uniform vec2 arrow_trim;
 
 void main() {
@@ -31,15 +34,24 @@ void main() {
         b = mix(far_start, b, t);
         a = far_start;
     }
-    vec2 delta = (b.xy / b.w - a.xy / a.w) * viewport_size;
-    if (dot(delta, delta) == 0.0) return;
-    vec2 offset = normalize(vec2(-delta.y, delta.x)) * line_width / viewport_size;
+    vec2 delta = (b.xy / b.w - a.xy / a.w) * viewport_size * 0.5;
+    float length_pixels = length(delta);
+    if (length_pixels == 0.0) return;
+    vec2 direction = delta / length_pixels;
+    // Leave half a pixel beyond the nominal stroke for the fragment coverage ramp.
+    float half_width = line_width * 0.5 + 0.5;
+    float cap_padding = round_caps ? half_width : 0.5;
+    vec2 cap_offset = direction * (2.0 * cap_padding) / viewport_size;
+    vec2 side_offset = vec2(-direction.y, direction.x) * (2.0 * half_width) / viewport_size;
     for (int end = 0; end < 2; ++end) {
         vec4 point = end == 0 ? a : b;
+        float along = end == 0 ? -1.0 : 1.0;
         for (int side = -1; side <= 1; side += 2) {
             edge_color = object_color[end];
+            edge_half_length = length_pixels * 0.5;
+            edge_offset = vec2(along * (edge_half_length + cap_padding), float(side) * half_width);
             gl_PrimitiveID = gl_PrimitiveIDIn;
-            gl_Position = point + vec4(float(side) * offset * point.w, 0.0, 0.0);
+            gl_Position = point + vec4((along * cap_offset + float(side) * side_offset) * point.w, 0.0, 0.0);
             EmitVertex();
         }
     }

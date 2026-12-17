@@ -14,9 +14,10 @@ from compas.scene import SceneObject
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
+from .snap_query import AnchorPoints
 
 
-def point_component(target: SceneObject, points: Iterable[Point], size: float, *, color: Color | None = None) -> ComponentDrawing:
+def point_component(target: SceneObject, points: Iterable[Point], size: float, *, color: Color | None = None, round_points: bool = False) -> ComponentDrawing:
     """Create markers with the occurrence's placement and authored color.
 
     Parameters
@@ -29,6 +30,8 @@ def point_component(target: SceneObject, points: Iterable[Point], size: float, *
         The marker size in logical pixels.
     color
         The marker color. Defaults to the occurrence's base color.
+    round_points
+        Whether to draw circular markers.
 
     Returns
     -------
@@ -45,11 +48,11 @@ def point_component(target: SceneObject, points: Iterable[Point], size: float, *
     transform = target.worldtransformation
     color = color or target.color or Color.white()
     rows = np.array([(*point.transformed(transform), *color.rgb) for point in points], dtype=np.float32).reshape(-1, 6)
-    return ComponentDrawing(target.guid, Primitive.POINTS, rows, size)
+    return ComponentDrawing(target.guid, Primitive.POINTS, rows, size, round_points=round_points)
 
 
 def draw_point(target: PointObject) -> ObjectDrawing:
-    """Prepare the point marker in world coordinates with its authored appearance.
+    """Prepare the round marker with its world coordinates and anchor identity.
 
     Parameters
     ----------
@@ -70,12 +73,12 @@ def draw_point(target: PointObject) -> ObjectDrawing:
     8.0
 
     """
-    marker = point_component(target, (target.point,), target.point_size)
-    return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (marker,))
+    marker = point_component(target, (target.point,), target.point_size, round_points=True)
+    return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (marker,), anchors=AnchorPoints(target.guid, "point", marker.rows[:, :3]))
 
 
 def draw_pointcloud(target: PointcloudObject) -> ObjectDrawing:
-    """Upload the cloud as one occurrence-owned batch of depth-tested markers.
+    """Upload the cloud as one occurrence-owned batch of round, depth-tested markers.
 
     Parameters
     ----------
@@ -103,4 +106,4 @@ def draw_pointcloud(target: PointcloudObject) -> ObjectDrawing:
     rows = np.empty((len(points), 6), dtype=np.float32)
     rows[:, :3] = points
     rows[:, 3:] = (target.color or Color.white()).rgb
-    return ObjectDrawing(faces, (ComponentDrawing(target.guid, Primitive.POINTS, rows, target.point_size, snap_enabled=False),))
+    return ObjectDrawing(faces, (ComponentDrawing(target.guid, Primitive.POINTS, rows, target.point_size, snap_enabled=False, round_points=True),))

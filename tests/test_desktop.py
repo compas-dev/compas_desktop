@@ -783,6 +783,30 @@ def _shows_clay(pixels):
     return np.count_nonzero(pixels[:, 0].astype(int) - pixels[:, 2].astype(int) > 20) > 500
 
 
+@pytest.mark.parametrize("samples", [0, 4])
+def test_native_strokes_and_round_markers_have_smooth_edges(application, samples):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    scene.add(Line([-1, -0.5, 0], [1, 0.6, 0]), stroke_color=Color.red(), stroke_width=2)
+    scene.add(Point(-0.7, 0.6, 0), color=Color.blue(), point_size=20)
+    config = ViewerConfig(viewport=ViewportConfig(samples=samples, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        pixels = _pixels(viewer._viewport.grabFramebuffer())
+        for channel in (0, 2):
+            values = pixels[:, channel]
+            assert np.count_nonzero(values == 255) > 20
+            assert np.count_nonzero((values > 0) & (values < 255)) > 20
+        assert np.all(pixels[:, 3] == 255)
+    finally:
+        window.close()
+
+
 @pytest.mark.parametrize("profile", ["bare", "standard", "masonry"])
 def test_native_viewport_draws_and_changes_view(profile, application, masonry_example):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
@@ -1014,6 +1038,44 @@ def test_native_point_draws_edits_and_reopens(application, tmp_path):
         assert before > 0 and after > before
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
         assert viewer.selected_object_guid == marker.guid
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("mode", [RenderMode.FLAT, RenderMode.GHOSTED])
+def test_native_points_and_vertices_have_distinct_drawn_and_pickable_footprints(application, mode):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    point = scene.add(Point(-1, 0, 0), color=Color.red(), point_size=24)
+    cloud = scene.add(Pointcloud([[0, 0, 0]]), color=Color.green(), point_size=24)
+    mesh = Mesh.from_vertices_and_faces([[1, 0, 0], [1.4, 0.2, 0], [1, 0.35, 0]], [[0, 1, 2]])
+    vertex = scene.add(mesh, show_faces=False, show_edges=False, show_vertices=True, vertex_keys=[0], vertex_color=Color.blue(), vertex_size=24)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=mode, show_grid=False, background=(0, 0, 0)))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = viewer._viewport
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        image = viewport.grabFramebuffer()
+        matrix = viewport._camera.matrix(viewport.width(), viewport.height())
+        ratio = viewport.devicePixelRatioF()
+        intensity = 128 if mode is RenderMode.GHOSTED else 255
+        for x, target, channel in ((-1, point, 0), (0, cloud, 1), (1, vertex, 2)):
+            clip = matrix @ np.array([x, 0, 0, 1])
+            sx, sy = clip[:2] / clip[3]
+            center_x, center_y = (sx + 1) * viewport.width() / 2, (1 - sy) * viewport.height() / 2
+            edge = image.pixelColor(round((center_x + 10) * ratio), round(center_y * ratio)).getRgb()[:3]
+            corner = image.pixelColor(round((center_x + 10) * ratio), round((center_y - 10) * ratio)).getRgb()[:3]
+            assert edge[channel] == pytest.approx(intensity, abs=2)
+            expected = target.guid if target is vertex else None
+            assert corner[channel] == pytest.approx(intensity if expected else 0, abs=2)
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(round(center_x + 10), round(center_y - 10)))
+            assert viewer.selected_object_guid == expected
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(round(center_x), round(center_y)))
+            assert viewer.selected_object_guid == target.guid
     finally:
         window.close()
 
@@ -3278,8 +3340,6 @@ def test_native_action_overview_opens_from_viewport_shortcut_and_runs_with_enter
 
 def test_annotations_menu_creates_and_edits_annotations(monkeypatch):
     scene = Scene()
-    start = scene.add(Point(0, 0, 0), name="Start")
-    line = scene.add(Line((0, 0, 0), (8, 0, 0)), name="Span")
     viewer = Viewer(SceneDocument(scene))
 
     def accept_annotation(dialog):
@@ -3306,15 +3366,7 @@ def test_annotations_menu_creates_and_edits_annotations(monkeypatch):
         assert text.item.text == "North" and text.item.anchor == Point(0, 1, 0)
         assert arrow.item.end == Point(1, 2, 3)
 
-        monkeypatch.setattr(QInputDialog, "getItem", lambda parent, title, label, choices, *, current, editable: (choices[current], True))
-        monkeypatch.setattr(QInputDialog, "getDouble", lambda *args: (0.75, True))
-        trigger("Add Associative Distance Dimension…")
-        dimension = scene.annotations[-1]
-        assert dimension.item.start.object_guid == start.guid
-        assert dimension.item.end.object_guid == line.guid and dimension.item.end.parameter == 0.75
-        assert dimension.item.distance(scene) == 6
-        viewer.editor.execute(SetObjectAttribute("transformation", {start.guid: Translation.from_vector([1, 0, 0])}))
-        assert dimension.item.distance(scene) == 5
+        assert not _menu_action(viewer, "Annotations", "Add Associative Distance Dimension").isEnabled()
 
         dock = viewer.window.findChild(QDockWidget, "viewer.scene")
         dock.hide()
@@ -3323,28 +3375,98 @@ def test_annotations_menu_creates_and_edits_annotations(monkeypatch):
         assert dock.findChild(QTabWidget, "viewerSidebarTabs").currentWidget().objectName() == "viewerAnnotations"
         monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Measured span", True))
         trigger("Rename…")
-        assert dimension.name == "Measured span"
+        assert arrow.name == "Measured span"
 
         text.show = False
         trigger("Select All")
-        assert viewer.selected_annotation_guids == (text.guid, arrow.guid, dimension.guid)
+        assert viewer.selected_annotation_guids == (text.guid, arrow.guid)
         trigger("Hide Selected")
         assert all(not entry.show for entry in scene.annotations)
         viewer.editor.undo()
-        assert not text.show and arrow.show and dimension.show
+        assert not text.show and arrow.show
         trigger("Clear Selection")
         assert viewer.selected_annotation_guids == ()
         assert not _menu_action(viewer, "Annotations", "Hide Selected").isEnabled()
 
         viewer.select_annotations((arrow.guid,))
         trigger("Delete Selected Annotations")
-        assert scene.annotations == (text, dimension)
+        assert scene.annotations == (text,)
         viewer.editor.undo()
-        assert scene.annotations == (text, arrow, dimension)
+        assert scene.annotations == (text, arrow)
         viewer.editor.redo()
-        assert scene.annotations == (text, dimension)
+        assert scene.annotations == (text,)
     finally:
         viewer.window.close()
+
+
+def test_native_associative_dimension_picks_anchors_previews_and_follows_edits(application, tmp_path):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    start = scene.add(Point(0, -2, 0), name="Start")
+    line = scene.add(Line((0, 0, 0), (8, 0, 0)), name="Span")
+    fixed = scene.add_annotation(DistanceDimension(PointAnchor((0, -2, 0)), PointAnchor((6, 0, 0))))
+    viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP)))
+    window, viewport = viewer.window, viewer._viewport
+    prompt, overlay = viewport._distance_prompt, viewport._distance_overlay
+    menu_action = _menu_action(viewer, "Annotations", "Add Associative Distance Dimension")
+
+    def pixel(x, y):
+        width, height = viewport.width(), viewport.height()
+        clip = viewport._camera.matrix(width, height) @ [x, y, 0, 1]
+        return QPoint(round((clip[0] / clip[3] + 1) * width / 2), round((1 - clip[1] / clip[3]) * height / 2))
+
+    def click(pos):
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=pos)
+
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        assert menu_action.isEnabled()
+        menu_action.trigger()
+        assert "first anchor" in prompt.text() and prompt.isVisible()
+        click(pixel(4, -2))  # A grid intersection has no associative reference.
+        assert "No snap point nearby" in prompt.text()
+        click(pixel(0, -2))
+        assert "second anchor" in prompt.text()
+        QTest.keyClick(viewport, Qt.Key.Key_Escape)
+        assert prompt.isHidden() and overlay.isHidden() and scene.annotations == (fixed,)
+
+        menu_action.trigger()
+        click(pixel(0, -2))
+        second = pixel(6, 0) + QPoint(0, 4)
+        move = QMouseEvent(
+            QEvent.Type.MouseMove, QPointF(second), QPointF(viewport.mapToGlobal(second)), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
+        )
+        QApplication.sendEvent(viewport, move)
+        assert overlay.isVisible() and overlay._snapped and overlay._label.endswith(" scene units")
+        click(second)
+        assert prompt.isHidden() and overlay.isHidden()
+        _, dimension = scene.annotations
+        assert viewer.selected_annotation_guids == (dimension.guid,)
+        item = dimension.item
+        assert isinstance(item, DistanceDimension)
+        assert item.start == ComponentAnchor(start.guid, "point")
+        assert isinstance(item.end, ComponentAnchor) and item.end.object_guid == line.guid
+        assert item.end.parameter == pytest.approx(0.75, abs=0.003)
+        assert viewer.editor.undo() and scene.annotations == (fixed,)
+        assert viewer.editor.redo() and scene.annotations == (fixed, dimension)
+
+        before = item.distance(scene)
+        viewer.editor.execute(SetObjectAttribute("transformation", {start.guid: Translation.from_vector([1, 0, 0])}))
+        moved = item.distance(scene)
+        assert moved < before and fixed.item.distance(scene) == pytest.approx(40**0.5)
+        assert viewer.editor.undo() and item.distance(scene) == before
+        assert viewer.editor.redo() and item.distance(scene) == moved
+        path = tmp_path / "associative.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        restored = viewer.scene.annotation(dimension.guid).item
+        assert isinstance(restored, DistanceDimension) and restored.start == item.start and restored.end == item.end
+        assert restored.distance(viewer.scene) == moved
+    finally:
+        window.close()
 
 
 def test_annotations_menu_manages_groups(monkeypatch):

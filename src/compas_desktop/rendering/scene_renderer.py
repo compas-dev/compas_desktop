@@ -55,8 +55,14 @@ class SceneRenderer:
             return False
         return handler is not _draw_legacy_brep
 
-    def draw(self, scene: Scene, *, include: frozenset[UUID] | None = None, wireframe: bool = False) -> SceneDrawing:
-        """Build world-space drawing data, retaining ownership and marker topology.
+    def draw(
+        self,
+        scene: Scene,
+        *,
+        include: frozenset[UUID] | None = None,
+        wireframe: bool = False,
+    ) -> SceneDrawing:
+        """Build world-space drawing data, retaining ownership, topology, and anchor references.
 
         Parameters
         ----------
@@ -88,6 +94,8 @@ class SceneRenderer:
         components = []
         snap_points = []
         face_vertex_keys = {}
+        anchors = []
+        anchor_lines = []
         start = 0
         for obj in scene.objects:
             if include is not None and obj.guid not in include:
@@ -100,6 +108,10 @@ class SceneRenderer:
             components.extend(channels)
             if channels or (len(rows) and not wireframe):
                 snap_points.extend(drawing.snap_points)
+                if drawing.anchors is not None and len(drawing.anchors.positions):
+                    anchors.append(drawing.anchors)
+                if drawing.anchor_line is not None:
+                    anchor_lines.append(drawing.anchor_line)
             if wireframe:
                 continue
             if len(rows):
@@ -116,7 +128,7 @@ class SceneRenderer:
             normals = np.zeros((len(vertices), 3), dtype=np.float32)
             for span, batch in normal_batches:
                 normals[span.start : span.stop] = batch
-        return SceneDrawing(vertices, ranges, tuple(components), normals, tuple(snap_points), face_vertex_keys)
+        return SceneDrawing(vertices, ranges, tuple(components), normals, tuple(snap_points), face_vertex_keys, tuple(anchors), tuple(anchor_lines))
 
     def draw_object(self, obj: SceneObject) -> ObjectDrawing:
         """Prepare and validate the drawing for one scene occurrence.

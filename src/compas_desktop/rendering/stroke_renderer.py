@@ -20,6 +20,7 @@ from .scene_colors import channel_color
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
+from .snap_query import AnchorLine
 
 
 def stroke_component(target: SceneObject, points: Iterable[Point], width: float, *, color: Color | None = None, arrowhead: bool = False) -> ComponentDrawing:
@@ -59,7 +60,7 @@ def stroke_component(target: SceneObject, points: Iterable[Point], width: float,
 
 
 def draw_line(target: LineObject) -> ObjectDrawing:
-    """Draw the exact segment and expose its two endpoints for snapping.
+    """Draw the segment with its snap endpoints and associative parameter range.
 
     Parameters
     ----------
@@ -80,7 +81,8 @@ def draw_line(target: LineObject) -> ObjectDrawing:
 
     """
     stroke = stroke_component(target, target.line, target.stroke_width, color=channel_color(target, "stroke_color"))
-    return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (stroke,), snap_points=(stroke.rows[:, :3],))
+    positions = stroke.rows[:, :3]
+    return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (stroke,), snap_points=(positions,), anchor_line=AnchorLine(target.guid, positions))
 
 
 def draw_polyline(target: PolylineObject) -> ObjectDrawing:

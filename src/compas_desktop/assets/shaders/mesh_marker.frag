@@ -13,6 +13,7 @@ uniform float opacity;
 void main() {
     ivec2 bounds = texelFetch(incidence, primitive_start + gl_PrimitiveID).xy;
     float nearest = 2.0;
+    float coverage = 0.0;
     vec3 color;
     for (int index = bounds.x; index < bounds.y; ++index) {
         int marker = texelFetch(incidence, index).x;
@@ -23,10 +24,16 @@ void main() {
         float depth = ndc.z * 0.5 + 0.5;
         if (depth <= gl_FragCoord.z + 1e-7 || depth >= nearest) continue;
         vec2 center = (ndc.xy + 1.0) * viewport_size * 0.5;
-        if (any(greaterThanEqual(abs(center - gl_FragCoord.xy), vec2(point.w * pixel_ratio * 0.5)))) continue;
+        vec2 offset = center - gl_FragCoord.xy;
+        float radius = point.w * pixel_ratio * 0.5;
+        vec4 style = texelFetch(markers, 2 * marker + 1);
+        float weight = style.w > 0.5 ? clamp(radius + 0.5 - length(offset), 0.0, 1.0)
+                                     : float(all(lessThan(abs(offset), vec2(radius))));
+        if (weight <= 0.0) continue;
         nearest = depth;
-        color = texelFetch(markers, 2 * marker + 1).rgb;
+        coverage = weight;
+        color = style.rgb;
     }
     if (nearest > 1.0) discard;
-    fragment_color = vec4(selected ? mix(color, selection_color, 0.8) : color, opacity);
+    fragment_color = vec4(selected ? mix(color, selection_color, 0.8) : color, opacity * coverage);
 }

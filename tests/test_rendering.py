@@ -46,6 +46,7 @@ from compas.geometry import Torus
 from compas.geometry import Translation
 from compas.geometry import Vector
 from compas.scene import BoxObject
+from compas.scene import ComponentAnchor
 from compas.scene import CurveObject
 from compas.scene import MeshObject
 from compas.scene import Scene
@@ -101,6 +102,36 @@ def test_mesh_conversion_keeps_occurrence_placement_and_visibility():
     assert vertices.shape == (72, 6)
     np.testing.assert_allclose(vertices[:36, :3] + [2, 0, 0], vertices[36:, :3])
     assert mesh.number_of_faces() == 12
+
+
+def test_associative_snap_converts_a_perspective_line_hit_to_its_source_parameter():
+    scene = Scene()
+    line = scene.add(Line([-1, 0, -1.5], [1, 0, 0.5]))
+    matrix = np.eye(4, dtype=np.float32)
+    matrix[3, 2:] = [0.5, 1]
+    query = SceneRenderer().draw(scene).snap_query(matrix, (300, 200), associative=True)
+    expected = np.array([*line.item.point_at(0.75), 1.0])
+    clip = matrix @ expected
+    point, anchor = query.anchor_at((150 * (1 + clip[0] / clip[3]), 104))
+    assert anchor.object_guid == line.guid and anchor.parameter == pytest.approx(0.75)
+    assert point == pytest.approx(expected[:3])
+
+
+def test_associative_snap_keeps_mesh_and_volmesh_keys_on_drawn_components():
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-0.6, -0.5, 0], [-0.2, -0.5, 0], [-0.6, -0.1, 0]], [[0, 1, 2]])
+    surface = scene.add(mesh, show_edges=True, show_faces=False, show_vertices=False)
+    grid = VolMesh.from_meshgrid(1, 1, 1, 1, 1, 1)
+    key = next(iter(grid.vertices()))
+    x, y, z = grid.vertex_coordinates(key)
+    solid = scene.add(grid, show_edges=False, show_faces=False, show_vertices=True, vertex_keys=[key], transformation=Translation.from_vector([0.5 - x, 0.5 - y, -z]))
+    matrix = np.eye(4, dtype=np.float32)
+    renderer = SceneRenderer()
+    query = renderer.draw(scene).snap_query(matrix, (200, 200), associative=True)
+    assert query.anchor_at((40, 150))[1] == ComponentAnchor(surface.guid, "vertex", 0)
+    assert query.anchor_at((150, 50))[1] == ComponentAnchor(solid.guid, "vertex", key)
+    isolated = renderer.draw(scene, include=frozenset({solid.guid})).snap_query(matrix, (200, 200), associative=True)
+    assert isolated.anchor_at((40, 150)) is None
 
 
 def test_window_picking_uses_drawn_primitives_and_all_channels_per_occurrence():
@@ -398,6 +429,7 @@ def test_pointcloud_instances_pick_independently_and_do_not_supply_measurement_s
     assert empty.guid not in drawing.object_guids
     assert drawing.components[0].size == 7
     assert drawing.pick(matrix, 25, 50, 100, 100) == left.guid
+    assert drawing.pick(matrix, 28, 47, 100, 100) is None
     assert drawing.pick(matrix, 75, 50, 100, 100) == right.guid
     assert drawing.snap_point(matrix, (25, 50), (100, 100), GridSettings(visible=False)) is None
     left.show_points = False
@@ -407,7 +439,7 @@ def test_pointcloud_instances_pick_independently_and_do_not_supply_measurement_s
 def test_graph_draws_selected_nodes_and_edges_for_owner_picking():
     graph = Graph()
     graph.add_node("outside", x=-3)
-    graph.add_node(("level", 2), x=-0.5, z=0.25)
+    graph.add_node(("level", 2), x=-0.5, y=0, z=0.25)
     graph.add_node(7, x=0.5, z=0.25)
     graph.add_node("front-a", x=-0.7, z=-0.25)
     graph.add_node("front-b", x=0.2, z=-0.25)
@@ -431,11 +463,17 @@ def test_graph_draws_selected_nodes_and_edges_for_owner_picking():
     assert drawing.pick(matrix, 37.5, 50, 100, 100) == target.guid
     assert drawing.pick(matrix, 59, 50, 100, 100) == target.guid
     assert renderer.draw(scene, wireframe=True).pick(matrix, 87.5, 50, 100, 100) == target.guid
+    node, anchor = drawing.snap_query(matrix, (100, 100), associative=True).anchor_at((37.5, 50))
+    assert anchor == ComponentAnchor(target.guid, "node", ("level", 2))
+    assert tuple(anchor.resolve(scene)) == node
+    assert drawing.snap_query(matrix, (100, 100), associative=True).anchor_at((87.5, 50)) is None
 
     cover = scene.add(Polygon([[-0.4, -0.1, -0.5], [-0.1, -0.1, -0.5], [-0.25, 0.15, -0.5]]))
     assert renderer.draw(scene).pick(matrix, 37.5, 50, 100, 100) == cover.guid
+    assert renderer.draw(scene).snap_query(matrix, (100, 100), associative=True).anchor_at((37.5, 50)) is None
     cover.show = False
     target.show_nodes = False
+    assert renderer.draw(scene).snap_query(matrix, (100, 100), associative=True).anchor_at((37.5, 50)) is None
     assert renderer.draw(scene).pick(matrix, 37.5, 50, 100, 100) == target.guid
     assert renderer.draw(scene).pick(matrix, 87.5, 50, 100, 100) is None
     target.show_edges = False
@@ -1017,7 +1055,12 @@ def test_point_drawing_uses_core_placement_appearance_and_visibility():
     (marker,) = drawing.components
     assert marker.size == 10
     np.testing.assert_array_equal(marker.rows, [[0.25, 0, 0, 0, 0, 1]])
-    assert drawing.pick(np.eye(4, dtype=np.float32), 125, 100, 200, 200) == target.guid
+    matrix = np.eye(4, dtype=np.float32)
+    assert drawing.pick(matrix, 125, 100, 200, 200) == target.guid
+    assert drawing.pick(matrix, 129, 96, 200, 200) is None
+    assert drawing.pick_window(matrix, (130, 96), (129, 95), 200, 200) == ()
+    assert drawing.pick_window(matrix, (130, 101), (129, 99), 200, 200) == (target.guid,)
+    assert drawing.pick_window(matrix, (120, 95), (130, 105), 200, 200) == (target.guid,)
     assert point == Point(0, 0, 0)
 
     group.show = False

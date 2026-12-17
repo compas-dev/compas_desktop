@@ -35,7 +35,7 @@ class WindowPicker:
     bounds: tuple[tuple[float, float], tuple[float, float]]
     crossing: bool
 
-    def matches(self, positions: NDArray[np.float32], count: int, *, size: float | None = None) -> bool | None:
+    def matches(self, positions: NDArray[np.float32], count: int, *, size: float | None = None, round_points: bool = False, round_caps: bool = False) -> bool | None:
         """Test the part of a batch inside the camera's depth range.
 
         Parameters
@@ -46,6 +46,10 @@ class WindowPicker:
             The number of positions per primitive.
         size
             The point or line size in logical pixels, or None for faces.
+        round_points
+            Whether markers with one position have a circular footprint.
+        round_caps
+            Whether line segments have circular end caps.
 
         Returns
         -------
@@ -62,6 +66,17 @@ class WindowPicker:
         lower, upper = np.asarray(self.bounds)
         has_shapes = False
         for points in _project_primitives(positions, count, self.matrix, self.viewport):
+            if size is not None and ((count == 1 and round_points) or (count == 2 and round_caps)):
+                centers, radius = points.reshape(-1, 2), size / 2
+                if self.crossing:
+                    offsets = centers - np.clip(centers, lower, upper)
+                    if np.any(np.linalg.norm(offsets, axis=1) <= radius):
+                        return True
+                elif not ((lower <= centers - radius) & (centers + radius <= upper)).all():
+                    return False
+                has_shapes = True
+                if count == 1:
+                    continue
             shapes = _screen_shapes(points, size)
             if not len(shapes):
                 continue

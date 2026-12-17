@@ -22,6 +22,7 @@ from .scene_drawing import FaceVertexKeys
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
 from .scene_drawing import VertexRows
+from .snap_query import AnchorPoints
 
 type IndexedSurfaceObject = MeshObject | PolygonalSurfaceObject | PolyhedronObject
 type VertexCoordinates = Callable[[int], Sequence[RealInput]]
@@ -77,7 +78,7 @@ class MeshRenderer:
 
     @staticmethod
     def draw(target: IndexedSurfaceObject) -> ObjectDrawing:
-        """Prepare enabled channels and retain their source vertex identities.
+        """Prepare enabled channels and retain the keys of displayed mesh vertices.
 
         Parameters
         ----------
@@ -112,11 +113,24 @@ class MeshRenderer:
             vertex_coordinates = surface.vertices.__getitem__
             face_vertices = surface.faces.__getitem__
 
-        faces, face_points, face_vertex_keys = MeshRenderer._faces(target, vertex_coordinates, face_vertices)
+        faces, face_points, point_keys, face_vertex_keys = MeshRenderer._faces(target, vertex_coordinates, face_vertices)
         components = MeshRenderer._components(target, vertex_coordinates)
         snap_points = (face_points, *(batch.rows[:, :3] for batch in components if batch.primitive is Primitive.LINES))
+        anchors = None
+        if isinstance(target, MeshObject):
+            vertices = dict(zip(point_keys, face_points, strict=True))
+            for batch in components:
+                if batch.vertex_keys is not None:
+                    vertices.update(zip(batch.vertex_keys, batch.rows[:, :3], strict=True))
+            if vertices:
+                anchors = AnchorPoints(target.guid, "vertex", np.asarray(list(vertices.values()), dtype=np.float32), tuple(vertices))
         return ObjectDrawing(
-            faces, components, partial(MeshRenderer._face_outline, target, vertex_coordinates, face_vertices), snap_points=snap_points, face_vertex_keys=face_vertex_keys
+            faces,
+            components,
+            partial(MeshRenderer._face_outline, target, vertex_coordinates, face_vertices),
+            snap_points=snap_points,
+            face_vertex_keys=face_vertex_keys,
+            anchors=anchors,
         )
 
     @staticmethod
@@ -169,8 +183,8 @@ class MeshRenderer:
         return ComponentDrawing(target.guid, Primitive.LINES, _rows(target, points, colors), width, vertex_keys=keys)
 
     @staticmethod
-    def _faces(target: IndexedSurfaceObject, vertex_coordinates: VertexCoordinates, face_vertices: FaceVertices) -> tuple[VertexRows, VertexRows, FaceVertexKeys]:
-        """Triangulate faces and retain the parent polygon's vertices for overlays.
+    def _faces(target: IndexedSurfaceObject, vertex_coordinates: VertexCoordinates, face_vertices: FaceVertices) -> tuple[VertexRows, VertexRows, tuple[int, ...], FaceVertexKeys]:
+        """Triangulate faces and retain the keys of their original vertices.
 
         Parameters
         ----------
@@ -183,15 +197,15 @@ class MeshRenderer:
 
         Returns
         -------
-        tuple[VertexRows, VertexRows, FaceVertexKeys]
-            Triangle rows, unique world positions, and each triangle's source polygon keys when markers are enabled.
+        tuple[VertexRows, VertexRows, tuple[int, ...], FaceVertexKeys]
+            Triangle rows, unique vertex positions and keys, and each triangle's source polygon keys when markers are enabled.
 
         Examples
         --------
         >>> from compas.geometry import Box
         >>> mesh = Box(1, 1, 1).to_polygonal_surface().to_mesh()
         >>> mesh_object = MeshObject(item=mesh)
-        >>> face_rows, face_points, _ = MeshRenderer._faces(mesh_object, mesh.vertex_coordinates, mesh.face_vertices)
+        >>> face_rows, face_points, _, _ = MeshRenderer._faces(mesh_object, mesh.vertex_coordinates, mesh.face_vertices)
         >>> face_rows.shape, face_points.shape
         ((36, 6), (8, 3))
 
@@ -218,7 +232,7 @@ class MeshRenderer:
                     colors.append(color.rgb)
         vertices = np.asarray(list(source_vertices.values())).reshape(-1, 3)
         snap_points = transform_points_numpy(vertices, target.worldtransformation).astype(np.float32) if len(vertices) else np.empty((0, 3), dtype=np.float32)
-        return _rows(target, points, colors), snap_points, tuple(face_vertex_keys)
+        return _rows(target, points, colors), snap_points, tuple(source_vertices), tuple(face_vertex_keys)
 
     @staticmethod
     def _components(target: IndexedSurfaceObject, vertex_coordinates: VertexCoordinates) -> tuple[ComponentDrawing, ...]:
@@ -255,7 +269,7 @@ class MeshRenderer:
             points = [vertex_coordinates(key) for key in keys]
             edge_colors = cast(ColorDict, target.edge_color)
             colors = [edge_colors[edge].rgb for edge in edges for _ in range(2)]
-            components.append(ComponentDrawing(target.guid, Primitive.LINES, _rows(target, points, colors), target.edge_width, vertex_keys=keys if vertices else None))
+            components.append(ComponentDrawing(target.guid, Primitive.LINES, _rows(target, points, colors), target.edge_width, vertex_keys=keys))
         if vertices and target.vertex_size > 0:
             points = [vertex_coordinates(key) for key in vertices]
             vertex_colors = cast(ColorDict, target.vertex_color)

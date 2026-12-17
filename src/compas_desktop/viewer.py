@@ -1,6 +1,7 @@
 """Public Viewer facade and assembly point."""
 
 from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -50,11 +51,11 @@ if TYPE_CHECKING:
     from compas.colors import ColorMap
     from compas.colors.colormap import ColorMapName
     from compas.data import Data
+    from compas.scene import ComponentAnchor
     from compas.scene import SceneObject
 
     from .interaction import CameraSettings
     from .mesh_colormap import VertexSource
-    from .rendering.snap_query import WorldPoint
 
 
 class Viewer:
@@ -940,23 +941,55 @@ class Viewer:
         >>> viewer.add_fixed_distance_dimension()  # doctest: +SKIP
 
         """
-        self._viewport.measure_distance(self._add_distance_dimension)
+        self._viewport.measure_distance(lambda start, end: self._add_distance_dimension(PointAnchor(start), PointAnchor(end)))
 
-    def _add_distance_dimension(self, start: "WorldPoint", end: "WorldPoint") -> None:
-        """Create and select a dimension with fixed anchors at the measured points.
+    @property
+    def can_add_associative_distance_dimension(self) -> bool:
+        """Whether the displayed scene supplies any associative snap targets.
+
+        Returns
+        -------
+        bool
+            True when a displayed point, line, node, or vertex can anchor a dimension.
+
+        Examples
+        --------
+        >>> viewer.can_add_associative_distance_dimension  # doctest: +SKIP
+
+        """
+        drawing = self._presenter.drawing
+        return bool(drawing.anchors or drawing.anchor_lines)
+
+    def add_associative_distance_dimension(self) -> None:
+        """Start picking two component anchors for a saved associative dimension.
+
+        Examples
+        --------
+        Start the tool, then click a point, line, node, or vertex for each endpoint.
+
+        >>> viewer.add_associative_distance_dimension()  # doctest: +SKIP
+
+        """
+        if self.can_add_associative_distance_dimension:
+            self._viewport.measure_distance(on_anchors=partial(self._add_distance_dimension, name="Associative distance dimension"))
+
+    def _add_distance_dimension(self, start: "PointAnchor | ComponentAnchor", end: "PointAnchor | ComponentAnchor", *, name: str = "Distance dimension") -> None:
+        """Create and select an undoable dimension with the supplied anchors.
 
         Parameters
         ----------
         start, end
-            The snapped world coordinates.
+            The fixed coordinates or scene component references.
+        name
+            The name of the new annotation.
 
         Examples
         --------
-        >>> viewer._add_distance_dimension((0, 0, 0), (4, 0, 0))  # doctest: +SKIP
+        >>> viewer._add_distance_dimension(PointAnchor((0, 0, 0)), PointAnchor((4, 0, 0)))  # doctest: +SKIP
 
         """
-        item = DistanceDimension(PointAnchor(start), PointAnchor(end))
-        entry = SceneAnnotation(item, name="Distance dimension", style=DimensionStyle(label_offset=18))
+        item = DistanceDimension(start, end)
+        entry = SceneAnnotation(item, name=name, style=DimensionStyle(label_offset=18))
         self.add_annotation(entry)
         self.select_annotations((entry.guid,))
 

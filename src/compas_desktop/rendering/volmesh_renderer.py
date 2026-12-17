@@ -17,6 +17,7 @@ from compas.scene import VolMeshObject
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
+from .snap_query import AnchorPoints
 
 if TYPE_CHECKING:
     from compas.typing import RealInput
@@ -26,7 +27,7 @@ type Face = tuple[list[int], Color]
 
 
 def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
-    """Draw unique selected components and retain topology for vertex overlays.
+    """Draw selected components and retain vertex identities for overlays and snapping.
 
     Parameters
     ----------
@@ -81,7 +82,9 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
     outline = partial(_face_outline, target, faces, edges, positions) if faces else None
     triangles = np.asarray(rows, dtype=np.float32).reshape(-1, 6)
     snap_points = (triangles[:, :3],) if batch is None else (triangles[:, :3], batch.rows[:, :3])
-    return ObjectDrawing(triangles, tuple(components), outline, snap_points=snap_points, face_vertex_keys=tuple(face_vertex_keys))
+    keys = tuple(dict.fromkeys(chain(vertices, (key for loop, _ in faces for key in loop), (key for edge in edges.values() for key in edge))))
+    anchors = AnchorPoints(target.guid, "vertex", np.asarray([positions[key] for key in keys], dtype=np.float32), keys) if keys else None
+    return ObjectDrawing(triangles, tuple(components), outline, snap_points=snap_points, face_vertex_keys=tuple(face_vertex_keys), anchors=anchors)
 
 
 def _selected_faces(target: VolMeshObject) -> list[Face]:

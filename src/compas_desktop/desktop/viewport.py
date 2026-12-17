@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QResizeEvent
     from PySide6.QtGui import QWheelEvent
 
+    from compas.scene import ComponentAnchor
     from compas.scene import Scene
 
     from ..config import ViewportConfig
@@ -157,6 +158,8 @@ class Viewport(QOpenGLWidget):
         self._distance_prompt.move(12, 12)
         self._distance_prompt.hide()
         self._on_distance_complete: Callable[[WorldPoint, WorldPoint], None] | None = None
+        self._on_anchors_complete: Callable[[ComponentAnchor, ComponentAnchor], None] | None = None
+        self._distance_anchor: ComponentAnchor | None = None
         self._distance_start: WorldPoint | None = None
         self._distance_end: WorldPoint | None = None
         self._distance_position: QPointF | None = None
@@ -375,7 +378,7 @@ class Viewport(QOpenGLWidget):
         True
 
         """
-        return self.is_measuring_distance and self._on_distance_complete is None
+        return self.is_measuring_distance and self._on_distance_complete is None and self._on_anchors_complete is None
 
     @property
     def _is_picking_distance(self) -> bool:
@@ -395,14 +398,20 @@ class Viewport(QOpenGLWidget):
         """
         return self.is_measuring_distance and self._distance_end is None
 
-    def measure_distance(self, on_complete: "Callable[[WorldPoint, WorldPoint], None] | None" = None) -> None:
+    def measure_distance(
+        self,
+        on_complete: "Callable[[WorldPoint, WorldPoint], None] | None" = None,
+        *,
+        on_anchors: "Callable[[ComponentAnchor, ComponentAnchor], None] | None" = None,
+    ) -> None:
         """Start picking two distance points, or clear the current measurement.
 
         Parameters
         ----------
         on_complete
-            Optional callback receiving the two snapped points. With a callback,
-            the transient measurement closes when the points are accepted.
+            Callback receiving the two snapped world points for a fixed dimension.
+        on_anchors
+            Callback receiving the two semantic anchors for an associative dimension.
 
         Examples
         --------
@@ -412,12 +421,14 @@ class Viewport(QOpenGLWidget):
         >>> viewport.measure_distance()  # doctest: +SKIP
 
         """
+        was_inspecting = self.is_inspecting_distance
         if self.is_measuring_distance:
             self.cancel_distance_measurement()
-            if on_complete is None:
+            if was_inspecting and on_complete is None and on_anchors is None:
                 return
         self._on_distance_complete = on_complete
-        self._distance_prompt.setText("Pick the first grid point, point, or vertex. Esc to cancel.")
+        self._on_anchors_complete = on_anchors
+        self._distance_prompt.setText(self._distance_instruction())
         self._distance_prompt.adjustSize()
         self._distance_prompt.raise_()
         self._distance_prompt.show()
@@ -427,6 +438,25 @@ class Viewport(QOpenGLWidget):
             self._distance_prompt.setText("Preparing snap points. Esc to cancel.")
             self._distance_prompt.adjustSize()
         self.distance_measurement_changed.emit()
+
+    def _distance_instruction(self) -> str:
+        """Prompt for the next endpoint using the active set of snap targets.
+
+        Returns
+        -------
+        str
+            The viewport instructions for the first or second click.
+
+        Examples
+        --------
+        >>> viewport.measure_distance(on_anchors=save_dimension)  # doctest: +SKIP
+        >>> viewport._distance_instruction()  # doctest: +SKIP
+        'Pick the first anchor on a point, line, node, or vertex. Esc to cancel.'
+
+        """
+        endpoint = "first" if self._distance_start is None else "second"
+        targets = "anchor on a point, line, node, or vertex" if self._on_anchors_complete is not None else "grid point, point, or vertex"
+        return f"Pick the {endpoint} {targets}. Esc to cancel."
 
     def fit_scene(self) -> None:
         """Frame the current scene drawing.
@@ -895,7 +925,7 @@ class Viewport(QOpenGLWidget):
         event.accept()
 
     def _measure_distance_at(self, matrix: "NDArray[np.float32]", position: QPointF) -> None:
-        """Accept a snapped point and retain the result after the second click.
+        """Accept a snapped endpoint and complete the measurement or dimension.
 
         Parameters
         ----------
@@ -911,16 +941,23 @@ class Viewport(QOpenGLWidget):
         >>> QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=point)  # doctest: +SKIP
 
         """
-        point = self._distance_target(matrix, position)
+        point, anchor = self._distance_target(matrix, position)
         if point is None and self._distance_future is not None:
             self._distance_prompt.setText("Preparing snap points. Esc to cancel.")
         elif point is None:
-            self._distance_prompt.setText("No snap point nearby. Pick a grid point, point, or vertex. Esc to cancel.")
+            self._distance_prompt.setText(f"No snap point nearby. {self._distance_instruction()}")
         elif self._distance_start is None:
             self._distance_start = point
+            self._distance_anchor = anchor
             coordinates = ", ".join(f"{coordinate:.8g}" for coordinate in point)
-            self._distance_prompt.setText(f"Picked ({coordinates}). Pick the second point. Esc to cancel.")
+            second = "anchor" if anchor is not None else "point"
+            self._distance_prompt.setText(f"Picked ({coordinates}). Pick the second {second}. Esc to cancel.")
         else:
+            if self._on_anchors_complete is not None and self._distance_anchor is not None and anchor is not None:
+                first_anchor, on_anchors = self._distance_anchor, self._on_anchors_complete
+                self.cancel_distance_measurement()
+                on_anchors(first_anchor, anchor)
+                return
             if self._on_distance_complete is not None:
                 start, on_complete = self._distance_start, self._on_distance_complete
                 self.cancel_distance_measurement()
@@ -951,9 +988,10 @@ class Viewport(QOpenGLWidget):
 
         """
         matrix = self._camera.matrix(self.width(), self.height())
-        self._show_distance_preview(matrix, position, self._distance_target(matrix, position))
+        point, _ = self._distance_target(matrix, position)
+        self._show_distance_preview(matrix, position, point)
 
-    def _distance_target(self, matrix: "NDArray[np.float32]", position: QPointF) -> "WorldPoint | None":
+    def _distance_target(self, matrix: "NDArray[np.float32]", position: QPointF) -> "tuple[WorldPoint | None, ComponentAnchor | None]":
         """Resolve a hover or click against the current view's snap index.
 
         Parameters
@@ -965,8 +1003,8 @@ class Viewport(QOpenGLWidget):
 
         Returns
         -------
-        tuple[float, float, float] | None
-            The visible snap candidate, or None.
+        tuple[WorldPoint | None, ComponentAnchor | None]
+            The visible world point and its semantic anchor when picking an associative dimension.
 
         Examples
         --------
@@ -974,7 +1012,11 @@ class Viewport(QOpenGLWidget):
 
         """
         query = self._distance_index(matrix)
-        return query.point_at(position.toTuple(), self._grid) if query is not None else None
+        if query is None:
+            return None, None
+        if self._on_anchors_complete is not None:
+            return query.anchor_at(position.toTuple()) or (None, None)
+        return query.point_at(position.toTuple(), self._grid), None
 
     def _distance_index(self, matrix: "NDArray[np.float32]") -> "SnapQuery | None":
         """Reuse the current projection or index eligible geometry in the background.
@@ -1002,13 +1044,18 @@ class Viewport(QOpenGLWidget):
             return None
         self._distance_query = None
         drawing = self._drawing
-        marker_rows = sum(len(batch.rows) for batch in drawing.components if batch.primitive is Primitive.POINTS and batch.snap_enabled)
-        rows = len(drawing.vertices) + sum(len(points) for points in drawing.snap_points) + marker_rows
+        if self._on_anchors_complete is not None:
+            rows = len(drawing.vertices) + sum(len(batch.positions) for batch in drawing.anchors) + 2 * len(drawing.anchor_lines)
+            options = {"associative": True}
+        else:
+            marker_rows = sum(len(batch.rows) for batch in drawing.components if batch.primitive is Primitive.POINTS and batch.snap_enabled)
+            rows = len(drawing.vertices) + sum(len(points) for points in drawing.snap_points) + marker_rows
+            options = {}
         if rows >= _BACKGROUND_SNAP_ROWS:
-            self._distance_future = _SNAP_WORKER.submit(drawing.snap_query, matrix, size)
+            self._distance_future = _SNAP_WORKER.submit(drawing.snap_query, matrix, size, **options)
             self._distance_timer.start(16)
             return None
-        self._distance_query = drawing.snap_query(matrix, size)
+        self._distance_query = drawing.snap_query(matrix, size, **options)
         return self._distance_query
 
     def _refresh_distance_preview(self) -> None:
@@ -1029,14 +1076,13 @@ class Viewport(QOpenGLWidget):
             self._distance_future = None
             self._distance_query = future.result()
             if self._distance_prompt.text().startswith("Preparing snap points"):
-                point = "first" if self._distance_start is None else "second"
-                self._distance_prompt.setText(f"Pick the {point} grid point, point, or vertex. Esc to cancel.")
+                self._distance_prompt.setText(self._distance_instruction())
                 self._distance_prompt.adjustSize()
         if self._distance_position is not None and self._last_position is None:
             self._preview_distance_at(self._distance_position)
 
     def _show_distance_preview(self, matrix: "NDArray[np.float32]", position: QPointF, target: "WorldPoint | None") -> None:
-        """Draw the snap marker and the line from the confirmed first endpoint.
+        """Draw snap feedback and preview the distance between two associative anchors.
 
         Parameters
         ----------
@@ -1060,7 +1106,12 @@ class Viewport(QOpenGLWidget):
         viewport = self.width(), self.height()
         start = project_snap_point(self._distance_start, matrix, viewport) if self._distance_start is not None else None
         end = project_snap_point(target, matrix, viewport) if target is not None else None
-        self._distance_overlay.show_measurement(QPointF(*start) if start is not None else None, QPointF(*end) if end is not None else position, end is not None, self._theme)
+        label = ""
+        if self._on_anchors_complete is not None and self._distance_start is not None and target is not None:
+            label = f"{dist(self._distance_start, target):.8g} scene units"
+        self._distance_overlay.show_measurement(
+            QPointF(*start) if start is not None else None, QPointF(*end) if end is not None else position, end is not None, self._theme, label=label
+        )
 
     def _show_distance_result(self, matrix: "NDArray[np.float32]") -> None:
         """Project the saved endpoints and label the completed measurement.
@@ -1119,6 +1170,8 @@ class Viewport(QOpenGLWidget):
         if not self.is_measuring_distance:
             return
         self._on_distance_complete = None
+        self._on_anchors_complete = None
+        self._distance_anchor = None
         self._distance_start = None
         self._distance_end = None
         self._selection_start = None

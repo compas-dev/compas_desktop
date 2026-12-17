@@ -22,8 +22,6 @@ from ..extensions import Action
 from ..extensions import ExtensionRegistry
 from ..extensions import Menu
 from .annotation_creation import add_annotation
-from .annotation_creation import add_associative_dimension
-from .annotation_creation import can_add_associative_dimension
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -57,7 +55,12 @@ def register_annotation_actions(registry: ExtensionRegistry) -> Menu:
         Action("annotations.add_text", "Add Text…", partial(add_annotation, "text")),
         Action("annotations.add_arrow", "Add Arrow…", partial(add_annotation, "arrow")),
         Action("annotations.add_fixed", "Add Fixed Distance Dimension", lambda viewer: viewer.add_fixed_distance_dimension()),
-        Action("annotations.add_associative", "Add Associative Distance Dimension…", add_associative_dimension, enabled=can_add_associative_dimension),
+        Action(
+            "annotations.add_associative",
+            "Add Associative Distance Dimension",
+            lambda viewer: viewer.add_associative_distance_dimension(),
+            enabled=lambda viewer: viewer.can_add_associative_distance_dimension,
+        ),
         Action("annotations.settings", "Edit Settings…", partial(_show_tab, edit=True), enabled=lambda viewer: len(viewer.selected_annotation_guids) == 1),
         Action("annotations.rename", "Rename…", _rename_selected, enabled=lambda viewer: len(viewer.selected_annotation_guids) == 1),
         Action(

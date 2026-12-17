@@ -54,6 +54,7 @@ class OpenGLRenderer:
         self._transform = GL.glGetUniformLocation(self._program, "transform")
         self._unlit = GL.glGetUniformLocation(self._program, "unlit")
         self._point_size = GL.glGetUniformLocation(self._program, "point_size")
+        self._round_points = GL.glGetUniformLocation(self._program, "round_points")
         self._selected_uniform = GL.glGetUniformLocation(self._program, "selected")
         self._selection_color = GL.glGetUniformLocation(self._program, "selection_color")
         self._opacity = GL.glGetUniformLocation(self._program, "opacity")
@@ -65,6 +66,7 @@ class OpenGLRenderer:
         )
         self._edge_transform = GL.glGetUniformLocation(self._edge_program, "transform")
         self._edge_width = GL.glGetUniformLocation(self._edge_program, "line_width")
+        self._edge_round_caps = GL.glGetUniformLocation(self._edge_program, "round_caps")
         self._edge_arrow_trim = GL.glGetUniformLocation(self._edge_program, "arrow_trim")
         self._edge_viewport = GL.glGetUniformLocation(self._edge_program, "viewport_size")
         self._edge_selected = GL.glGetUniformLocation(self._edge_program, "selected")
@@ -89,6 +91,7 @@ class OpenGLRenderer:
         self._marker_batches: dict[UUID, list[int]] = {}
         attachment = GL.GL_STENCIL_ATTACHMENT if GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING) else GL.GL_STENCIL
         self._has_stencil = bool(GL.glGetFramebufferAttachmentParameteriv(GL.GL_DRAW_FRAMEBUFFER, attachment, GL.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE))
+        self._multisampled = bool(GL.glGetIntegerv(GL.GL_SAMPLE_BUFFERS))
         self._primitives: tuple[NDArray[np.float32], NDArray[np.uint32], NDArray[np.uint32], NDArray[np.intp]] | None = None
         stride = 6 * np.dtype(np.float32).itemsize
         for array, buffer in ((self._array, self._buffer), (self._overlay_array, self._overlay_buffer)):
@@ -158,7 +161,7 @@ class OpenGLRenderer:
                 self._marker_batches.setdefault(batch.guid, []).append(index)
             else:
                 self._regular_batches.append(index)
-        self._regular_batches.sort(key=lambda index: components[index].primitive is Primitive.POINTS)
+        self._regular_batches.sort(key=lambda index: (components[index].primitive is not Primitive.TRIANGLES, components[index].primitive is Primitive.POINTS))
         self._mesh_markers.upload(components, self._component_starts, self._ranges, face_vertex_keys or {})
         self._primitives = None
         rows = [vertices, *(batch.rows for batch in components)]
@@ -195,6 +198,8 @@ class OpenGLRenderer:
     ) -> None:
         """Draw scene geometry, guides, and topology-aware marker overlays.
 
+        Stroke and round-marker edges use coverage in physical framebuffer pixels.
+
         Parameters
         ----------
         matrix
@@ -227,6 +232,7 @@ class OpenGLRenderer:
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_MULTISAMPLE)
         GL.glEnable(GL.GL_PROGRAM_POINT_SIZE)
+        GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glDepthFunc(GL.GL_LESS)
         GL.glDepthMask(GL.GL_TRUE)
         GL.glClearColor(*background, 1.0)
@@ -244,27 +250,41 @@ class OpenGLRenderer:
         GL.glUniform1f(self._opacity, 1.0)
         GL.glBindVertexArray(self._array)
         GL.glUniform1i(self._unlit, not lit)
-        if opacity < 1.0:
-            self._draw_guides()
-            GL.glUniform1f(self._opacity, opacity)
-            self._draw_translucent(matrix, spans, selected, pixel_ratio, lit)
+        try:
+            if opacity < 1.0:
+                self._draw_guides()
+                GL.glUniform1f(self._opacity, opacity)
+                self._draw_translucent(matrix, spans, selected, pixel_ratio, lit)
+                if self._marker_batches:
+                    # Build the nearest-geometry depth used by the marker overlay.
+                    GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+                    try:
+                        self._draw_opaque((), frozenset(), pixel_ratio)
+                    finally:
+                        GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
+            else:
+                if self._multisampled:
+                    # Write color and depth only to samples covered by the opaque primitive.
+                    GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
+                    GL.glEnable(GL.GL_SAMPLE_ALPHA_TO_ONE)
+                else:
+                    GL.glEnable(GL.GL_BLEND)
+                self._draw_opaque(spans, selected, pixel_ratio)
+                self._draw_guides()
             if self._marker_batches:
-                # Build the nearest-geometry depth used by the marker overlay.
-                GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
-                try:
-                    self._draw_opaque((), frozenset(), pixel_ratio)
-                finally:
-                    GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
-        else:
-            self._draw_opaque(spans, selected, pixel_ratio)
-            self._draw_guides()
-        if self._marker_batches:
-            self._draw_marker_overlays(transform, (width, height), selected, selection_color, pixel_ratio, opacity)
-        if arrowheads:
-            scale = np.array([2 * pixel_ratio / width, -2 * pixel_ratio / height])
-            self._draw_arrowheads(arrowheads, scale, selected, selection_color, opacity)
-        GL.glBindVertexArray(0)
-        GL.glUseProgram(0)
+                self._draw_marker_overlays(transform, (width, height), selected, selection_color, pixel_ratio, opacity)
+            if arrowheads:
+                scale = np.array([2 * pixel_ratio / width, -2 * pixel_ratio / height])
+                self._draw_arrowheads(arrowheads, scale, selected, selection_color, opacity)
+        finally:
+            if opacity >= 1.0:
+                if self._multisampled:
+                    GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
+                    GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_ONE)
+                else:
+                    GL.glDisable(GL.GL_BLEND)
+            GL.glBindVertexArray(0)
+            GL.glUseProgram(0)
 
     def _draw_arrowheads(
         self,
@@ -307,6 +327,7 @@ class OpenGLRenderer:
         GL.glUseProgram(self._program)
         GL.glUniformMatrix4fv(self._transform, 1, GL.GL_FALSE, np.eye(4, dtype=np.float32))
         GL.glUniform1i(self._unlit, True)
+        GL.glUniform1i(self._round_points, False)
         GL.glUniform1i(self._selected_uniform, False)
         GL.glUniform1f(self._opacity, opacity)
         GL.glDisable(GL.GL_DEPTH_TEST)
@@ -336,6 +357,7 @@ class OpenGLRenderer:
 
         """
         GL.glUseProgram(self._program)
+        GL.glUniform1i(self._round_points, False)
         GL.glUniform1i(self._selected_uniform, False)
         start = 0
         for span in spans:
@@ -399,6 +421,7 @@ class OpenGLRenderer:
             if span is not None:
                 GL.glUseProgram(self._program)
                 GL.glUniform1i(self._unlit, True)
+                GL.glUniform1i(self._round_points, False)
                 GL.glDrawArrays(GL.GL_TRIANGLES, span.start, len(span))
             for index in self._line_batches.get(guid, ()):
                 self._draw_component(index, frozenset(), pixel_ratio)
@@ -484,6 +507,7 @@ class OpenGLRenderer:
         if self._guide_count:
             GL.glUseProgram(self._program)
             GL.glUniform1i(self._unlit, True)
+            GL.glUniform1i(self._round_points, False)
             GL.glUniform1i(self._selected_uniform, False)
             # Guides are occluded by the scene but do not occlude each other.
             GL.glDepthMask(GL.GL_FALSE)
@@ -493,7 +517,7 @@ class OpenGLRenderer:
                 GL.glDepthMask(GL.GL_TRUE)
 
     def _select_component_program(self, batch: ComponentDrawing, selected: bool, pixel_ratio: float) -> int:
-        """Apply a stroke or marker's draw settings.
+        """Apply draw settings for strokes, markers, and unlit section fills.
 
         Parameters
         ----------
@@ -517,14 +541,19 @@ class OpenGLRenderer:
         if batch.primitive is Primitive.LINES:
             GL.glUseProgram(self._edge_program)
             GL.glUniform1f(self._edge_width, batch.size * pixel_ratio)
+            GL.glUniform1i(self._edge_round_caps, batch.round_caps)
             trim = arrowhead_size(batch.size)[0] if batch.arrowhead else 0.0
             GL.glUniform2f(self._edge_arrow_trim, trim * pixel_ratio, ARROW_END_ON_LIMIT * pixel_ratio)
             GL.glUniform1i(self._edge_selected, selected)
             return GL.GL_LINES
         GL.glUseProgram(self._program)
         GL.glUniform1i(self._unlit, True)
-        GL.glUniform1f(self._point_size, batch.size * pixel_ratio)
         GL.glUniform1i(self._selected_uniform, selected)
+        if batch.primitive is Primitive.TRIANGLES:
+            GL.glUniform1i(self._round_points, False)
+            return GL.GL_TRIANGLES
+        GL.glUniform1f(self._point_size, batch.size * pixel_ratio + float(batch.round_points))
+        GL.glUniform1i(self._round_points, batch.round_points)
         return GL.GL_POINTS
 
     def _primitive_layout(self) -> tuple[NDArray[np.float32], NDArray[np.uint32], NDArray[np.uint32], NDArray[np.intp]]:
@@ -596,7 +625,6 @@ class OpenGLRenderer:
         GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, self._indices)
         GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, indices.nbytes, indices, GL.GL_STREAM_DRAW)
         GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glDepthMask(GL.GL_FALSE)
         try:
             for start, stop in zip(runs[:-1], runs[1:]):
@@ -604,6 +632,7 @@ class OpenGLRenderer:
                 if index < 2:
                     GL.glUseProgram(self._program)
                     GL.glUniform1i(self._unlit, not lit)
+                    GL.glUniform1i(self._round_points, False)
                     GL.glUniform1i(self._selected_uniform, index == 1)
                     primitive = GL.GL_TRIANGLES
                 else:

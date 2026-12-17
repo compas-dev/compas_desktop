@@ -19,6 +19,8 @@ from .window_picking import WindowPicker
 
 if TYPE_CHECKING:
     from ..config import GridSettings
+    from .snap_query import AnchorLine
+    from .snap_query import AnchorPoints
 
 type VertexRows = NDArray[np.float32]
 type FaceVertexKeys = tuple[tuple[int, ...], ...]
@@ -38,11 +40,12 @@ class Primitive(IntEnum):
 
     POINTS = 1
     LINES = 2
+    TRIANGLES = 3
 
 
 @dataclass(frozen=True, slots=True)
 class ComponentDrawing:
-    """A batch of styled points or line segments.
+    """A styled batch of points, strokes, or unlit section fills.
 
     Parameters
     ----------
@@ -53,13 +56,17 @@ class ComponentDrawing:
     rows
         Packed world-space XYZ and RGB vertex rows.
     size
-        Point diameter or line width in logical pixels.
+        Point diameter or line width in logical pixels. Unused for triangles.
     arrowhead
         Whether each line ends in a screen-space arrowhead.
     vertex_keys
         Optional source vertex key for each row, used for topology-aware marker overlays.
     snap_enabled
         Whether point markers participate in distance measurement snapping.
+    round_points
+        Whether point markers are circular. The default marker is square.
+    round_caps
+        Whether strokes have round ends that overlap at adjacent section segments.
 
     Examples
     --------
@@ -78,6 +85,8 @@ class ComponentDrawing:
     arrowhead: bool = False
     vertex_keys: tuple[int, ...] | None = None
     snap_enabled: bool = True
+    round_points: bool = False
+    round_caps: bool = False
 
     def pick_depth(self, matrix: VertexRows, screen: NDArray[np.float64], viewport: NDArray[np.float64]) -> float:
         """Return the closest projected depth of a direct hit, or infinity.
@@ -135,6 +144,9 @@ class ComponentDrawing:
         (0.0, inf)
 
         """
+        if self.primitive is Primitive.TRIANGLES:
+            _, depth = _pick_triangles(self.rows, matrix, *screen)
+            return depth, np.inf
         points = np.column_stack((self.rows[:, :3], np.ones(len(self.rows)))) @ matrix.T
         points = points.reshape(-1, int(self.primitive), 4)
         if self.primitive is Primitive.LINES:
@@ -151,7 +163,7 @@ class ComponentDrawing:
         start = projected[:, 0]
         offset = (screen - start[:, :2]) * viewport
         if self.primitive is Primitive.POINTS:
-            distance = np.max(np.abs(offset), axis=1)
+            distance = np.linalg.norm(offset, axis=1) if self.round_points else np.max(np.abs(offset), axis=1)
             depths = start[:, 2]
             hits = distance <= self.size / 2
             line_distance = np.inf
@@ -165,7 +177,7 @@ class ComponentDrawing:
             distance = np.linalg.norm(offset - fraction[:, None] * pixels, axis=1)
             depths = start[:, 2] + fraction * direction[:, 2]
             valid = (lengths > 0) & (np.abs(depths) <= 1)
-            hits = (distance <= self.size / 2) & on_segment & valid
+            hits = (distance <= self.size / 2) & (on_segment | self.round_caps) & valid
             line_distance = np.min(distance[valid], initial=np.inf)
         depth = np.min(depths[hits & (np.abs(depths) <= 1)], initial=np.inf)
         return float(depth), float(line_distance)
@@ -189,6 +201,10 @@ class ObjectDrawing:
         World-space XYZ rows for visible geometric vertices without point markers.
     face_vertex_keys
         Source polygon vertex keys for each drawn triangle that can receive marker overlays.
+    anchors
+        Displayed points with semantic identities for associative dimensions.
+    anchor_line
+        The displayed segment of a source line, if applicable.
 
     Examples
     --------
@@ -207,6 +223,8 @@ class ObjectDrawing:
     normals: VertexRows | None = None
     snap_points: tuple[VertexRows, ...] = ()
     face_vertex_keys: FaceVertexKeys = ()
+    anchors: "AnchorPoints | None" = None
+    anchor_line: "AnchorLine | None" = None
 
     def wireframe(self) -> tuple[ComponentDrawing, ...]:
         """Combine native drawing channels with the supplied source edges.
@@ -249,6 +267,10 @@ class SceneDrawing:
         World-space XYZ batches for geometry vertices eligible for distance measurement.
     face_vertex_keys
         Source polygon vertex keys for indexed face batches, keyed by occurrence.
+    anchors
+        Displayed point batches with stable identities.
+    anchor_lines
+        Displayed source lines and their parameter ranges.
 
     Examples
     --------
@@ -264,6 +286,8 @@ class SceneDrawing:
     normals: VertexRows | None = None
     snap_points: tuple[VertexRows, ...] = ()
     face_vertex_keys: Mapping[UUID, FaceVertexKeys] = field(default_factory=dict)
+    anchors: tuple["AnchorPoints", ...] = ()
+    anchor_lines: tuple["AnchorLine", ...] = ()
 
     @property
     def object_guids(self) -> frozenset[UUID]:
@@ -314,7 +338,7 @@ class SceneDrawing:
         return np.concatenate(positions) if positions else self.vertices[:0, :3]
 
     def pick(self, matrix: NDArray[np.float32], x: float, y: float, width: int, height: int) -> UUID | None:
-        """Pick under the cursor first, then look for a nearby line in logical pixels.
+        """Pick visible faces, fills, and components before looking for a nearby line.
 
         Parameters
         ----------
@@ -358,7 +382,7 @@ class SceneDrawing:
         nearby_guid, nearby_distance = None, np.inf
         for component in self.components:
             candidate, line_distance = component._pick_hit(matrix, screen, viewport)
-            candidate_priority = 2 if component.primitive is Primitive.POINTS else 1
+            candidate_priority = {Primitive.TRIANGLES: 0, Primitive.LINES: 1, Primitive.POINTS: 2}[component.primitive]
             if np.isfinite(candidate) and (candidate < depth - 1e-7 or (candidate <= depth + 1e-7 and candidate_priority >= priority)):
                 guid, depth = component.guid, candidate
                 priority = candidate_priority
@@ -395,8 +419,8 @@ class SceneDrawing:
         """
         return self.snap_query(matrix, viewport).point_at(position, grid)
 
-    def snap_query(self, matrix: VertexRows, viewport: tuple[int, int]) -> SnapQuery:
-        """Index eligible markers, snap vertices, and occluding faces for the view.
+    def snap_query(self, matrix: VertexRows, viewport: tuple[int, int], *, associative: bool = False) -> SnapQuery:
+        """Index eligible snap targets, occluding faces, and section fills for the view.
 
         Parameters
         ----------
@@ -404,6 +428,8 @@ class SceneDrawing:
             The world-to-clip transform.
         viewport
             The viewport dimensions in logical pixels.
+        associative
+            Whether to index only geometry that can supply a stable component anchor.
 
         Returns
         -------
@@ -417,9 +443,16 @@ class SceneDrawing:
         (100, 100)
 
         """
+        fills = tuple(batch.rows[:, :3] for batch in self.components if batch.primitive is Primitive.TRIANGLES)
+        positions = np.concatenate((self.vertices[:, :3], *fills)) if fills else self.vertices[:, :3]
+        triangles = positions.reshape(-1, 3, 3)
+        empty = np.empty((0, 3), dtype=np.float32)
+        if associative:
+            points = np.concatenate((empty, *(batch.positions for batch in self.anchors)))
+            return SnapQuery(points, triangles, matrix, viewport, anchors=self.anchors, lines=self.anchor_lines)
         markers = (batch.rows[:, :3] for batch in self.components if batch.primitive is Primitive.POINTS and batch.snap_enabled)
-        points = np.concatenate((np.empty((0, 3), dtype=np.float32), *self.snap_points, *markers))
-        return SnapQuery(points, self.vertices[:, :3].reshape(-1, 3, 3), matrix, viewport)
+        points = np.concatenate((empty, *self.snap_points, *markers))
+        return SnapQuery(points, triangles, matrix, viewport)
 
     def arrowheads(self, matrix: VertexRows, viewport: tuple[int, int]) -> tuple[ProjectedArrowhead, ...]:
         """Project the arrowheads of the drawn scene into the viewport.
@@ -446,7 +479,7 @@ class SceneDrawing:
         return tuple(head for batch in self.components if batch.arrowhead for head in project_arrowheads(batch, matrix, viewport))
 
     def pick_window(self, matrix: NDArray[np.float32], start: tuple[float, float], end: tuple[float, float], width: int, height: int) -> tuple[UUID, ...]:
-        """Select occurrences by containment or overlap, according to drag direction.
+        """Select drawn occurrences, including their section fills, with a window.
 
         Parameters
         ----------
@@ -481,11 +514,14 @@ class SceneDrawing:
             return ()
 
         picker = WindowPicker(matrix, (width, height), (lower, upper), crossing=x1 < x0)
-        faces = ((guid, self.vertices[span.start : span.stop, :3], 3, None) for guid, span in self.ranges.items())
-        components = ((batch.guid, batch.rows[:, :3], int(batch.primitive), batch.size) for batch in self.components)
+        faces = ((guid, self.vertices[span.start : span.stop, :3], 3, None, False, False) for guid, span in self.ranges.items())
+        components = (
+            (batch.guid, batch.rows[:, :3], int(batch.primitive), None if batch.primitive is Primitive.TRIANGLES else batch.size, batch.round_points, batch.round_caps)
+            for batch in self.components
+        )
         matches: dict[UUID, list[bool]] = {}
-        for guid, positions, count, size in chain(faces, components):
-            match = picker.matches(positions, count, size=size)
+        for guid, positions, count, size, round_points, round_caps in chain(faces, components):
+            match = picker.matches(positions, count, size=size, round_points=round_points, round_caps=round_caps)
             if match is not None:
                 matches.setdefault(guid, []).append(match)
         for head in self.arrowheads(matrix, (width, height)):
@@ -517,31 +553,60 @@ class SceneDrawing:
         (None, inf)
 
         """
-        if not len(self.vertices):
-            return None, np.inf
-        clip = np.array([[clip_x, clip_y, -1, 1], [clip_x, clip_y, 1, 1]])
-        world = np.linalg.solve(matrix.astype(np.float64), clip.T).T
-        near, far = world[:, :3] / world[:, 3:]
-        direction = far - near
-        triangles = self.vertices[:, :3].reshape(-1, 3, 3).astype(np.float64)
-        start, end, other = triangles.transpose(1, 0, 2)
-        edge1, edge2 = end - start, other - start
-
-        # Möller–Trumbore intersection, with the ray limited to the clip volume.
-        cross = np.cross(direction, edge2)
-        determinant = np.einsum("ij,ij->i", edge1, cross)
-        threshold = np.finfo(float).eps * np.linalg.norm(edge1, axis=1) * np.linalg.norm(cross, axis=1)
-        valid = np.abs(determinant) > threshold
-        inverse = np.divide(1.0, determinant, out=np.zeros_like(determinant), where=valid)
-        offset = near - start
-        u = np.einsum("ij,ij->i", offset, cross) * inverse
-        cross = np.cross(offset, edge1)
-        v = (cross @ direction) * inverse
-        distance = np.einsum("ij,ij->i", edge2, cross) * inverse
-        valid &= (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & (distance >= 0) & (distance <= 1)
-        if not valid.any():
-            return None, np.inf
-        nearest = np.where(valid, distance, np.inf).argmin()
-        hit = matrix @ np.append(near + distance[nearest] * direction, 1)
+        nearest, depth = _pick_triangles(self.vertices, matrix, clip_x, clip_y)
+        if nearest is None:
+            return None, depth
         guid = next((guid for guid, span in self.ranges.items() if nearest * 3 in span), None)
-        return guid, float(hit[2] / hit[3])
+        return guid, depth
+
+
+def _pick_triangles(rows: VertexRows, matrix: VertexRows, clip_x: float, clip_y: float) -> tuple[int | None, float]:
+    """Find the nearest ray hit among ordinary faces or section fill triangles.
+
+    Parameters
+    ----------
+    rows
+        Packed XYZ and RGB rows for the triangle batch.
+    matrix
+        The world-to-clip transform.
+    clip_x, clip_y
+        The pick point in normalized device coordinates.
+
+    Returns
+    -------
+    tuple[int | None, float]
+        The hit triangle index and clip-space depth, or None and infinity.
+
+    Examples
+    --------
+    >>> _pick_triangles(np.empty((0, 6), dtype=np.float32), np.eye(4, dtype=np.float32), 0, 0)
+    (None, inf)
+
+    """
+    if not len(rows):
+        return None, np.inf
+    clip = np.array([[clip_x, clip_y, -1, 1], [clip_x, clip_y, 1, 1]])
+    world = np.linalg.solve(matrix.astype(np.float64), clip.T).T
+    near, far = world[:, :3] / world[:, 3:]
+    direction = far - near
+    triangles = rows[:, :3].reshape(-1, 3, 3).astype(np.float64)
+    start, end, other = triangles.transpose(1, 0, 2)
+    edge1, edge2 = end - start, other - start
+
+    # Möller–Trumbore intersection, with the ray limited to the clip volume.
+    cross = np.cross(direction, edge2)
+    determinant = np.einsum("ij,ij->i", edge1, cross)
+    threshold = np.finfo(float).eps * np.linalg.norm(edge1, axis=1) * np.linalg.norm(cross, axis=1)
+    valid = np.abs(determinant) > threshold
+    inverse = np.divide(1.0, determinant, out=np.zeros_like(determinant), where=valid)
+    offset = near - start
+    u = np.einsum("ij,ij->i", offset, cross) * inverse
+    cross = np.cross(offset, edge1)
+    v = (cross @ direction) * inverse
+    distance = np.einsum("ij,ij->i", edge2, cross) * inverse
+    valid &= (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & (distance >= 0) & (distance <= 1)
+    if not valid.any():
+        return None, np.inf
+    nearest = int(np.where(valid, distance, np.inf).argmin())
+    hit = matrix @ np.append(near + distance[nearest] * direction, 1)
+    return nearest, float(hit[2] / hit[3])
