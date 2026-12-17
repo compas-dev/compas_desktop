@@ -97,7 +97,7 @@ jobs:
           done
           cd "$RUNNER_TEMP/distributions"
           sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: viewer-prototype-distributions
           path: ${{ runner.temp }}/distributions/
