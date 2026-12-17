@@ -13,9 +13,9 @@ Start with [Installation](../getting-started/installation.md) if you are setting
 
 ## Runnable examples
 
-- [Bare viewport](examples.md#bare-viewport)
-- [Scene-only sidebar](examples.md#scene-only-sidebar)
-- [Bottom console](examples.md#bottom-console)
-- [Floating action buttons](examples.md#floating-action-buttons)
-- [Mesh colormap and color scale](examples.md#mesh-colormap-and-color-scale)
-- [Additional menu](examples.md#additional-menu)
+- [Bare viewport](../examples/customisation/bare-viewport.md)
+- [Scene-only sidebar](../examples/customisation/scene-only-sidebar.md)
+- [Bottom console](../examples/customisation/bottom-console.md)
+- [Floating action buttons](../examples/customisation/floating-action-buttons.md)
+- [Mesh colormap and color scale](../examples/customisation/mesh-colormap-and-color-scale.md)
+- [Additional menu](../examples/customisation/additional-menu.md)

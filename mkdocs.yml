@@ -120,6 +120,13 @@ nav:
           - Graphs: examples/graphs.md
           - Gaussian Splats: examples/gaussian-splats.md
           - Volumetric Meshes: examples/volumetric-meshes.md
+      - Customisation Examples:
+          - Bare Viewport: examples/customisation/bare-viewport.md
+          - Scene-only Sidebar: examples/customisation/scene-only-sidebar.md
+          - Bottom Console: examples/customisation/bottom-console.md
+          - Floating Action Buttons: examples/customisation/floating-action-buttons.md
+          - Mesh Colormap and Color Scale: examples/customisation/mesh-colormap-and-color-scale.md
+          - Additional Menu: examples/customisation/additional-menu.md
   - Customisation:
       - Overview: customisation/index.md
       - Window Layouts: customisation/window-layouts.md
