@@ -78,7 +78,7 @@ class WindowLayout:
 
     """
 
-    title: str = "COMPAS Viewer Prototype"
+    title: str = "COMPAS Desktop"
     menus: tuple[Menu, ...] = ()
     toolbar: tuple[str, ...] = ()
     left_panel: str | None = None
