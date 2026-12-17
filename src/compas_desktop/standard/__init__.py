@@ -1,6 +1,7 @@
 """The bundled Viewer extension and reusable stock contributions."""
 
 from .annotation_actions import register_annotation_actions
+from .cut_plane_actions import register_cut_plane_actions
 from .data_actions import register_data_actions
 from .default_viewer_ui import DefaultViewerUI
 from .file_actions import register_file_actions
@@ -16,6 +17,7 @@ from .viewport_actions import register_viewport_settings_actions
 __all__ = [
     "DefaultViewerUI",
     "register_annotation_actions",
+    "register_cut_plane_actions",
     "register_data_actions",
     "register_file_actions",
     "register_object_actions",

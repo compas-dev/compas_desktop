@@ -22,6 +22,7 @@ dependencies = [
     "PyOpenGL",
     "PySide6",
     "scipy",
+    "shapely>=2.1",
 ]
 
 [project.entry-points."compas.plugins"]

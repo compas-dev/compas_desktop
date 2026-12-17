@@ -255,6 +255,7 @@ dependencies = [
     { name = "pyopengl" },
     { name = "pyside6" },
     { name = "scipy" },
+    { name = "shapely" },
 ]
 
 [package.dev-dependencies]
@@ -279,6 +280,7 @@ requires-dist = [
     { name = "pyopengl" },
     { name = "pyside6" },
     { name = "scipy" },
+    { name = "shapely", specifier = ">=2.1" },
 ]
 
 [package.metadata.requires-dev]

@@ -39,7 +39,22 @@ def test_bare_and_standard_layouts_use_the_same_registry():
     assert [item.title for item in data_menu.actions if isinstance(item, Menu)] == ["Add Primitive", "Add Curve", "Add Surface", "Add Shape", "Add Other Geometry"]
     assert annotations_menu.title == "Annotations"
     assert {"annotations.open", "annotations.add_fixed", "annotations.settings", "annotations.group", "annotations.delete"} <= set(annotations_menu.action_ids())
-    assert view_menu.actions.count(None) == 5
+    (cutting_planes,) = [item for item in view_menu.actions if isinstance(item, Menu)]
+    assert cutting_planes.title == "Cutting Planes"
+    assert tuple(cutting_planes.action_ids()) == (
+        "viewer.edit_cut_plane",
+        "viewer.add_section_plane",
+        "viewer.add_clip_plane",
+        "viewer.cut_plane_settings",
+        "viewer.reverse_cut_plane",
+        "viewer.apply_cut_plane",
+        "viewer.remove_cut_plane",
+        "viewer.show_cut_plane",
+        "viewer.hide_cut_plane",
+        "viewer.clear_cut_plane",
+        "viewer.export_cut_plane",
+    )
+    assert view_menu.actions.count(None) == 6
     mode_start = view_menu.actions.index("viewer.render_wireframe")
     assert view_menu.actions[mode_start - 1 : mode_start + 5] == (
         None,

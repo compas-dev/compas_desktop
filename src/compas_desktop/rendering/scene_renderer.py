@@ -1,5 +1,6 @@
 """Assemble Desktop drawing batches from registered Core scene operations."""
 
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import numpy as np
@@ -10,10 +11,17 @@ from compas.scene import SceneObject
 from compas.scene import SceneOperationNotRegisteredError
 from compas.scene import get_scene_operation
 
+from ..config import CuttingPlane
 from ..plugins import DESKTOP_CONTEXT
 from ..plugins import _draw_legacy_brep
+from .plane_cut import cut_object_drawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import SceneDrawing
+
+if TYPE_CHECKING:
+    from compas.geometry import Plane
+
+    from ..config import CutMode
 
 
 class SceneRenderer:
@@ -61,6 +69,8 @@ class SceneRenderer:
         *,
         include: frozenset[UUID] | None = None,
         wireframe: bool = False,
+        cut: tuple["Plane", "CutMode"] | None = None,
+        cuts: tuple[CuttingPlane | tuple["Plane", "CutMode"], ...] = (),
     ) -> SceneDrawing:
         """Build world-space drawing data, retaining ownership, topology, and anchor references.
 
@@ -72,6 +82,10 @@ class SceneRenderer:
             The occurrence IDs to draw, or None to include every visible occurrence.
         wireframe
             Whether to draw face outlines instead of filled triangles.
+        cut
+            A single world-space plane and display mode, appended to `cuts` when supplied.
+        cuts
+            The ordered active cutting planes as styled entries or plain plane and mode pairs.
 
         Returns
         -------
@@ -88,6 +102,9 @@ class SceneRenderer:
         True
 
         """
+        if cut is not None:
+            cuts = (*cuts, cut)
+        entries = tuple(entry if isinstance(entry, CuttingPlane) else CuttingPlane(entry[0], entry[1], entry[1].value) for entry in cuts)
         batches = []
         normal_batches = []
         ranges = {}
@@ -103,6 +120,8 @@ class SceneRenderer:
             if isinstance(obj, Group) or not obj.show or any(not parent.show for parent in obj.ancestors):
                 continue
             drawing = self.draw_object(obj)
+            if entries:
+                drawing = cut_object_drawing(drawing, obj.guid, entries, wireframe=wireframe)
             rows = drawing.faces
             channels = drawing.wireframe() if wireframe else drawing.components
             components.extend(channels)

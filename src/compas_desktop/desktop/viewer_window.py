@@ -72,6 +72,7 @@ class ViewerWindow(QMainWindow):
     viewport_selection_cleared = Signal()
     isolation_changed = Signal()
     render_mode_changed = Signal()
+    cut_plane_changed = Signal()
 
     def __init__(self, viewport: "Viewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
         """Host the viewport and allow Escape to clear measurements across the window.
@@ -269,6 +270,7 @@ class ViewerWindow(QMainWindow):
         self.annotation_selection_changed.connect(update_actions)
         self.isolation_changed.connect(update_actions)
         self.render_mode_changed.connect(update_actions)
+        self.cut_plane_changed.connect(update_actions)
         self._viewport.distance_measurement_changed.connect(update_actions)
         update_actions()
 

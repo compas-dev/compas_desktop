@@ -442,19 +442,7 @@ class Camera:
         top = self._half_height(width, height)
         side = top * max(1, width) / max(1, height)
         near, far = self._depth_range(back, depth, perspective)
-        projection = np.zeros((4, 4))
-        if perspective:
-            projection[0, 0] = depth / side
-            projection[1, 1] = depth / top
-            projection[2, 2] = -(far + near) / (far - near)
-            projection[2, 3] = -2 * far * near / (far - near)
-            projection[3, 2] = -1
-        else:
-            projection[0, 0] = 1 / side
-            projection[1, 1] = 1 / top
-            projection[2, 2] = -2 / (far - near)
-            projection[2, 3] = -(far + near) / (far - near)
-            projection[3, 3] = 1
+        projection = projection_matrix(side, top, near, far, focus_distance=depth if perspective else None)
         return (projection @ view).astype(np.float32)
 
     def _axes(self) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
@@ -561,3 +549,46 @@ class Camera:
             near = max(near, minimum_near)
             far = max(far, near + margin)
         return near, far
+
+
+def projection_matrix(side: float, top: float, near: float, far: float, *, focus_distance: float | None = None) -> NDArray[np.float64]:
+    """Build a centered OpenGL projection for a camera looking down its negative Z axis.
+
+    Parameters
+    ----------
+    side
+        Half the visible width at the focus distance.
+    top
+        Half the visible height at the focus distance.
+    near
+        The distance from the eye to the near clipping plane.
+    far
+        The distance from the eye to the far clipping plane.
+    focus_distance
+        The eye-to-focus distance for perspective, or None for orthographic projection.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The camera-to-clip transform.
+
+    Examples
+    --------
+    >>> projection_matrix(2, 1, 1, 5) @ np.array([2, 1, -1, 1])
+    array([ 1.,  1., -1.,  1.])
+
+    """
+    projection = np.zeros((4, 4))
+    if focus_distance is None:
+        projection[0, 0] = 1 / side
+        projection[1, 1] = 1 / top
+        projection[2, 2] = -2 / (far - near)
+        projection[2, 3] = -(far + near) / (far - near)
+        projection[3, 3] = 1
+    else:
+        projection[0, 0] = focus_distance / side
+        projection[1, 1] = focus_distance / top
+        projection[2, 2] = -(far + near) / (far - near)
+        projection[2, 3] = -2 * far * near / (far - near)
+        projection[3, 2] = -1
+    return projection

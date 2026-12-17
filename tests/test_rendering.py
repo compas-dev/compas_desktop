@@ -52,6 +52,8 @@ from compas.scene import MeshObject
 from compas.scene import Scene
 from compas.scene import ShapeObject
 from compas.scene import register_scene_operation
+from compas_desktop import CutMode
+from compas_desktop import CuttingPlane
 from compas_desktop import GridSettings
 from compas_desktop import ViewportConfig
 from compas_desktop.__main__ import _example_document
@@ -104,6 +106,79 @@ def test_mesh_conversion_keeps_occurrence_placement_and_visibility():
     assert mesh.number_of_faces() == 12
 
 
+def test_plane_cut_shares_world_space_geometry_between_display_pick_and_snap():
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 0, 0], [-1, 0, 0]], [[0, 1, 2, 3]])
+    group = scene.add_group("Translated assembly")
+    group.transformation = Translation.from_vector([0, 0.5, 0])
+    surface = group.add(mesh, show_edges=False, show_vertices=True)
+    stroke = scene.add(Line([-0.5, 0.75, 0], [0.8, 0.75, 0]))
+    point = scene.add(Point(0.7, 0.7, 0))
+    plane = Plane([0.25, 0, 0], [1, 0, 0])
+    renderer = SceneRenderer()
+    matrix = np.eye(4, dtype=np.float32)
+
+    clipped = renderer.draw(scene, cut=(plane, CutMode.CLIP))
+    assert clipped.object_guids == {surface.guid, stroke.guid}
+    assert clipped.positions()[:, 0].max() == 0.25
+    assert clipped.pick(matrix, 25, 50, 100, 100) == surface.guid
+    assert clipped.pick(matrix, 80, 50, 100, 100) is None
+    assert clipped.pick_window(matrix, (98, 10), (75, 75), 100, 100) == ()
+    assert clipped.snap_point(matrix, (62.5, 25), (100, 100), GridSettings(visible=False)) == (0.25, 0.5, 0.0)
+    assert clipped.snap_point(matrix, (100, 25), (100, 100), GridSettings(visible=False)) is None
+    anchors = clipped.snap_query(matrix, (200, 200), associative=True)
+    point_on_line, reference = anchors.anchor_at((120, 25))
+    assert point_on_line == pytest.approx((0.2, 0.75, 0))
+    assert reference.object_guid == stroke.guid and reference.parameter == pytest.approx(0.7 / 1.3)
+    assert anchors.anchor_at((170, 30)) is None  # Both this end of the line and the standalone point were clipped.
+    assert anchors.anchor_at((125, 50)) is None  # A new intersection has no source vertex key.
+
+    reversed_cut = renderer.draw(scene, cut=(Plane(plane.point, [-1, 0, 0]), CutMode.CLIP))
+    assert reversed_cut.object_guids == {surface.guid, stroke.guid, point.guid}
+    assert reversed_cut.positions()[:, 0].min() == 0.25
+
+    section = renderer.draw(scene, cut=(plane, CutMode.SECTION), wireframe=True)
+    assert not len(section.vertices)
+    assert section.object_guids == {surface.guid}
+    assert np.all(section.positions()[:, 0] == 0.25)
+    assert section.pick(matrix, 62.5, 50, 100, 100) == surface.guid
+    assert section.snap_query(matrix, (100, 100), associative=True).anchor_at((62.5, 50)) is None
+
+
+@pytest.mark.parametrize("wireframe", [False, True])
+def test_styled_sections_fill_closed_areas_with_holes_and_follow_clips(wireframe):
+    loops = [[(-r, -r), (r, -r), (r, r), (-r, r)] for r in (0.8, 0.3)]
+    vertices = [[x, y, z] for loop in loops for z in (-0.5, 0.5) for x, y in loop]
+    faces = [[base + key, base + following, base + following + 4, base + key + 4] for base in (0, 8) for key in range(4) for following in ((key + 1) % 4,)]
+    scene = Scene()
+    tube = scene.add(Mesh.from_vertices_and_faces(vertices, faces))
+    sheet = scene.add(Mesh.from_vertices_and_faces([[0.95, -0.5, -0.4], [0.95, -0.5, 0.4], [0.95, 0.5, 0.4], [0.95, 0.5, -0.4]], [[0, 1, 2, 3]]))
+    section = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Floor", line_weight=5, line_color=(0, 0, 1), fill_color=(1, 0, 0))
+    renderer = SceneRenderer()
+    drawing = renderer.draw(scene, cuts=(section,), wireframe=wireframe)
+    (fill,) = [batch for batch in drawing.components if batch.primitive is Primitive.TRIANGLES]
+    assert fill.guid == tube.guid
+    assert np.all(fill.rows[:, 3:] == (1, 0, 0))
+    outlines = [batch for batch in drawing.components if batch.primitive is Primitive.LINES]
+    assert {batch.guid for batch in outlines} == {tube.guid, sheet.guid}
+    assert all(batch.size == 5 and batch.round_caps and np.all(batch.rows[:, 3:] == (0, 0, 1)) for batch in outlines)
+    triangles = fill.rows[:, :3].reshape(-1, 3, 3)
+    areas = np.linalg.norm(np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]), axis=1) / 2
+    assert areas.sum() == pytest.approx(2.2)
+    matrix = np.eye(4, dtype=np.float32)
+    assert drawing.pick(matrix, 150, 100, 200, 200) == tube.guid
+    assert drawing.pick(matrix, 100, 100, 200, 200) is None
+    assert drawing.pick(matrix, 195, 48, 200, 200) == sheet.guid
+    assert drawing.pick_window(matrix, (155, 105), (145, 95), 200, 200) == (tube.guid,)
+
+    clip = CuttingPlane(Plane([0, 0, 0], [1, 0, 0]), CutMode.CLIP, "West side")
+    clipped = renderer.draw(scene, cuts=(section, clip), wireframe=wireframe)
+    (fill,) = [batch for batch in clipped.components if batch.primitive is Primitive.TRIANGLES]
+    assert np.max(fill.rows[:, 0]) == 0
+    assert clipped.pick(matrix, 50, 100, 200, 200) == tube.guid
+    assert clipped.pick(matrix, 150, 100, 200, 200) is None
+
+
 def test_associative_snap_converts_a_perspective_line_hit_to_its_source_parameter():
     scene = Scene()
     line = scene.add(Line([-1, 0, -1.5], [1, 0, 0.5]))
@@ -132,6 +207,38 @@ def test_associative_snap_keeps_mesh_and_volmesh_keys_on_drawn_components():
     assert query.anchor_at((150, 50))[1] == ComponentAnchor(solid.guid, "vertex", key)
     isolated = renderer.draw(scene, include=frozenset({solid.guid})).snap_query(matrix, (200, 200), associative=True)
     assert isolated.anchor_at((40, 150)) is None
+
+
+def test_plane_section_of_coplanar_face_omits_tessellation_diagonal():
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]])
+    _ = scene.add(mesh)
+    section = SceneRenderer().draw(scene, cut=(Plane.worldXY(), CutMode.SECTION))
+    (contour,) = section.components
+    segments = contour.rows[:, :3].reshape(-1, 2, 3)
+    np.testing.assert_allclose(np.linalg.norm(segments[:, 0] - segments[:, 1], axis=1), [1, 1, 1, 1])
+
+
+@pytest.mark.parametrize("wireframe", [False, True])
+def test_multiple_clips_limit_the_drawing_and_section_to_the_shared_half_spaces(wireframe):
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
+    surface = scene.add(mesh, show_edges=False, show_vertices=False)
+    planes = (
+        (Plane([-0.5, 0, 0], [1, 0, 0]), CutMode.SECTION),
+        (Plane([0, 0, 0], [1, 0, 0]), CutMode.CLIP),
+        (Plane([0, 0, 0], [0, 1, 0]), CutMode.CLIP),
+    )
+    drawing = SceneRenderer().draw(scene, wireframe=wireframe, cuts=planes)
+    assert drawing.object_guids == {surface.guid}
+    np.testing.assert_allclose(drawing.positions().max(axis=0), [0, 0, 0])
+    section = drawing.components[-1]
+    np.testing.assert_allclose(section.rows[:, 0], -0.5)
+    np.testing.assert_allclose([section.rows[:, 1].min(), section.rows[:, 1].max()], [-1, 0])
+    matrix = np.eye(4, dtype=np.float32)
+    assert drawing.pick(matrix, 25, 75, 100, 100) == surface.guid
+    assert drawing.pick(matrix, 25, 25, 100, 100) is None
+    assert drawing.snap_point(matrix, (25, 50), (100, 100), GridSettings(visible=False)) == (-0.5, 0, 0)
 
 
 def test_window_picking_uses_drawn_primitives_and_all_channels_per_occurrence():

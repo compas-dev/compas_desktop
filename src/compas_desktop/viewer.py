@@ -1,6 +1,7 @@
 """Public Viewer facade and assembly point."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +11,7 @@ from uuid import UUID
 
 from compas.colors import ColorDict
 from compas.data import json_dump
+from compas.geometry import Plane
 from compas.scene import DimensionStyle
 from compas.scene import DistanceDimension
 from compas.scene import MeshObject
@@ -19,6 +21,8 @@ from compas.scene import SceneAnnotation
 from compas.scene.context import get_sceneobject_cls
 from compas.scene.exceptions import SceneObjectNotRegisteredError
 
+from .config import CutMode
+from .config import CuttingPlane
 from .config import GridSettings
 from .config import RenderMode
 from .config import ViewerConfig
@@ -34,10 +38,12 @@ from .extensions import ExtensionRegistry
 from .extensions import Sidebar
 from .extensions import ViewerExtension
 from .interaction import View
+from .interaction.plane_projection import clip_view_matrix
 from .mesh_colormap import map_vertex_colors
 from .mesh_colormap import vertex_scalars
 from .persistence import SceneFileStore
 from .persistence import export_scene
+from .persistence.section_svg import write_section_svg
 from .rendering import ScenePresenter
 from .rendering import SceneRenderer
 from .theme import Appearance
@@ -247,6 +253,56 @@ class Viewer:
 
         """
         return self._viewport.render_mode
+
+    @property
+    def cut_plane(self) -> Plane | None:
+        """An independent copy of the first enabled viewport plane, if any.
+
+        Examples
+        --------
+        >>> viewer.set_cut_plane(Plane.worldXY())  # doctest: +SKIP
+        >>> viewer.cut_plane.normal.z  # doctest: +SKIP
+        1.0
+
+        """
+        return next((entry.plane for entry in self.cutting_planes if entry.enabled), None)
+
+    @property
+    def cut_mode(self) -> CutMode | None:
+        """The mode of the first enabled viewport plane, if any.
+
+        Examples
+        --------
+        >>> viewer.set_cut_plane(Plane.worldXY(), mode=CutMode.SECTION)  # doctest: +SKIP
+        >>> viewer.cut_mode is CutMode.SECTION  # doctest: +SKIP
+        True
+
+        """
+        return next((entry.mode for entry in self._presenter.cutting_planes if entry.enabled), None)
+
+    @property
+    def cutting_planes(self) -> tuple[CuttingPlane, ...]:
+        """The ordered viewport entries with independent copies of their planes.
+
+        Examples
+        --------
+        >>> viewer.set_cut_plane(Plane.worldXY())  # doctest: +SKIP
+        >>> len(viewer.cutting_planes)  # doctest: +SKIP
+        1
+
+        """
+        return tuple(replace(entry, plane=Plane(entry.plane.point, entry.plane.normal)) for entry in self._presenter.cutting_planes)
+
+    @property
+    def cutting_planes_changed(self) -> "SignalInstance":
+        """The signal emitted when the viewport plane list changes or resets.
+
+        Examples
+        --------
+        >>> viewer.cutting_planes_changed.connect(refresh_panel)  # doctest: +SKIP
+
+        """
+        return self._window.cut_plane_changed
 
     @property
     def view(self) -> View:
@@ -694,6 +750,70 @@ class Viewer:
         """
         export_scene(self.scene, path if path.suffix else path.with_suffix(".json"), selection=self.selected_object_guids if selected else None, renderer=self._scene_renderer)
 
+    def export_cutting_plane(self, guid: UUID, path: Path, *, perspective: bool = False, size: tuple[int, int] = (1600, 1200)) -> None:
+        """Export a Section as SVG or a Clip as a plane-aligned PNG.
+
+        The export uses the current object visibility and isolation. It evaluates
+        the named plane independently and leaves the Viewer camera and selection alone.
+
+        Parameters
+        ----------
+        guid
+            The cutting plane to export, including a disabled plane.
+        path
+            The destination file. The corresponding suffix is added when omitted.
+        perspective
+            Use perspective for a Clip. Sections use orthographic projection.
+        size
+            The PNG width and height in pixels. SVG drawings are sized to the outlines.
+
+        Examples
+        --------
+        >>> section = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Floor section")
+        >>> clip = CuttingPlane(Plane.worldXY(), CutMode.CLIP, "Floor clip")
+        >>> viewer.set_cutting_planes([section, clip])  # doctest: +SKIP
+        >>> viewer.export_cutting_plane(section.guid, Path("floor.svg"))  # doctest: +SKIP
+        >>> viewer.export_cutting_plane(clip.guid, Path("floor-clip.png"), perspective=True)  # doctest: +SKIP
+
+        """
+        entry = next((plane for plane in self.cutting_planes if plane.guid == guid), None)
+        if entry is None:
+            raise ValueError("Choose a cutting plane in this Viewer to export.")
+        section = entry.mode is CutMode.SECTION
+        suffix = ".svg" if section else ".png"
+        if path.suffix and path.suffix.lower() != suffix:
+            raise ValueError(f"A {entry.mode.value.lower()} export uses a {suffix} file.")
+        destination = path if path.suffix else path.with_suffix(suffix)
+        if section and perspective:
+            raise ValueError("Section line drawings use orthographic projection.")
+        drawing = self._presenter.drawing_for_cut(entry)
+        if section:
+            write_section_svg(destination, drawing, entry)
+            return
+
+        from .desktop.drawing_image import render_drawing_image
+
+        width, height = size
+        if width <= 0 or height <= 0:
+            raise ValueError("Clip image width and height must be positive.")
+        positions = drawing.positions()
+        if not len(positions):
+            raise ValueError("This plane has no retained visible geometry to export.")
+        matrix = clip_view_matrix(positions, entry.plane, size, perspective=perspective, field_of_view=self.field_of_view)
+        image = render_drawing_image(
+            drawing,
+            matrix,
+            size,
+            surface_format=self._viewport.format(),
+            mode=self.render_mode,
+            background=self._viewport.colors.apply(self.viewport_base_theme).background,
+        )
+        with TemporaryDirectory(dir=destination.parent) as directory:
+            staged = Path(directory) / destination.name
+            if not image.save(str(staged)):
+                raise OSError(f"Could not write clip image to {destination}.")
+            staged.replace(destination)
+
     def add_items(self, items: Iterable["Data"], *, parent: UUID | None = None) -> tuple["SceneObject", ...]:
         """Add document data and select its scene occurrences as a single edit.
 
@@ -1074,6 +1194,56 @@ class Viewer:
         self._viewport.set_render_mode(mode)
         self._window.render_mode_changed.emit()
 
+    def set_cut_plane(self, plane: Plane | None, *, mode: CutMode = CutMode.CLIP) -> None:
+        """Replace the viewport list with a single world-space cutting plane.
+
+        Section mode shows the surface intersection lines. Clip mode also
+        shows the scene geometry on the plane and opposite its normal.
+        The preview is transient and clears when the document is replaced.
+
+        Parameters
+        ----------
+        plane
+            The plane to copy, or None to clear the preview.
+        mode
+            Whether to show the section alone or also show the retained side.
+
+        Examples
+        --------
+        >>> viewer.set_cut_plane(Plane.worldXY(), mode=CutMode.SECTION)  # doctest: +SKIP
+        >>> viewer.set_cut_plane(None)  # doctest: +SKIP
+
+        """
+        if plane is None:
+            self.set_cutting_planes(())
+            return
+        mode = CutMode(mode)
+        self.set_cutting_planes((CuttingPlane(plane, mode, mode.value),))
+
+    def set_cutting_planes(self, planes: Iterable[CuttingPlane]) -> None:
+        """Replace the viewport plane list and update display, picking, and snapping.
+
+        Enabled Clip planes combine as half-spaces. Section outlines are drawn
+        within the retained volume. When only Section planes are enabled, the
+        viewport displays their outlines. Replacing the document clears the list.
+
+        Parameters
+        ----------
+        planes
+            The ordered entries to copy, including disabled entries.
+
+        Examples
+        --------
+        >>> floor = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Floor section")
+        >>> east = CuttingPlane(Plane([2, 0, 0], [1, 0, 0]), CutMode.CLIP, "East clip")
+        >>> viewer.set_cutting_planes([floor, east])  # doctest: +SKIP
+
+        """
+        self._presenter.set_cutting_planes(planes)
+        self._viewport.set_drawing(self._presenter.drawing)
+        self.select_objects(self._selected_object_guids)
+        self.cutting_planes_changed.emit()
+
     def set_field_of_view(self, degrees: float) -> None:
         """Change the perspective field of view.
 
@@ -1237,6 +1407,7 @@ class Viewer:
         self.select_items(())
         self.select_annotations(())
         self.fit_scene()
+        self.cutting_planes_changed.emit()
         self.scene_refreshed.emit()
 
     def _document_changed(self, change: DocumentChange) -> None:

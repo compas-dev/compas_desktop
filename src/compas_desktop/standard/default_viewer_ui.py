@@ -13,6 +13,7 @@ from .action_overview import ACTION_OVERVIEW_ID
 from .action_overview import show_action_overview
 from .analysis_actions import register_analysis_actions
 from .annotation_actions import register_annotation_actions
+from .cut_plane_actions import register_cut_plane_actions
 from .data_actions import register_data_actions
 from .document_history import show_document_history
 from .file_actions import register_file_actions
@@ -64,6 +65,7 @@ class DefaultViewerUI:
         rename_object, move_objects, expand_tree, collapse_tree, *object_settings = register_scene_sidebar_actions(registry)
         view_actions = register_view_actions(registry)
         render_actions = register_render_mode_actions(registry)
+        show_cuts, add_section, add_clip, *edit_cuts, export_cut, hide_cuts = register_cut_plane_actions(registry, include_panel_actions=True)
         settings_actions = register_viewport_settings_actions(registry)
         sidebar_actions = register_sidebar_actions(registry)
         selection_actions = register_selection_actions(registry)
@@ -117,6 +119,8 @@ class DefaultViewerUI:
                             camera_settings,
                             None,
                             *render_actions,
+                            None,
+                            Menu("Cutting Planes", (show_cuts, None, add_section, add_clip, None, *edit_cuts, hide_cuts, None, export_cut)),
                             None,
                             fit_scene,
                             "viewer.focus_selected",

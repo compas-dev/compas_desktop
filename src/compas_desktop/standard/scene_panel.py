@@ -29,6 +29,7 @@ from ..editor import MoveObjects
 from ..editor import RenameObject
 from ..extensions import Panel
 from .annotation_panel import AnnotationPanel
+from .cut_plane_panel import CutPlanePanel
 from .data_panel import DataPanel
 from .item_icons import item_icon_name
 from .object_settings import ObjectSettings
@@ -376,7 +377,7 @@ def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
     Returns
     -------
     QTabWidget
-        The Scene, Data, and Annotations pages, with Scene shown initially.
+        The Scene, Data, Annotations, and Cutting Planes pages, with Scene shown initially.
 
     Examples
     --------
@@ -393,6 +394,7 @@ def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
     tabs.addTab(DataPanel(viewer), "Data")
     annotations = AnnotationPanel(viewer)
     tabs.addTab(annotations, "Annotations")
+    tabs.addTab(CutPlanePanel(viewer), "Cutting Planes")
     viewer.annotation_selection_changed.connect(lambda: viewer.selected_annotation_guids and tabs.setCurrentWidget(annotations))
     return tabs
 
@@ -403,7 +405,7 @@ def scene_panel(*, include_data: bool = False) -> Panel:
     Parameters
     ----------
     include_data
-        Include the Data and Annotations tabs beside Scene.
+        Include Data, Annotations, and Cutting Planes beside Scene.
 
     Returns
     -------

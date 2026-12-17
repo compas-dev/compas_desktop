@@ -4,10 +4,16 @@ from dataclasses import dataclass
 from dataclasses import field
 from enum import StrEnum
 from math import isfinite
+from typing import TYPE_CHECKING
+from uuid import UUID
+from uuid import uuid4
 
 from .interaction import View
 from .theme import RGB
 from .theme import Appearance
+
+if TYPE_CHECKING:
+    from compas.geometry import Plane
 
 
 class RenderMode(StrEnum):
@@ -26,6 +32,83 @@ class RenderMode(StrEnum):
     FLAT = "Flat Color"
     LIT = "Shaded"
     GHOSTED = "Ghosted"
+
+
+class CutMode(StrEnum):
+    """Choose which geometry to display at a viewport cutting plane.
+
+    Examples
+    --------
+    >>> CutMode("Section") is CutMode.SECTION
+    True
+
+    """
+
+    SECTION = "Section"
+    CLIP = "Clip"
+
+
+@dataclass(frozen=True, slots=True)
+class CuttingPlane:
+    """A named Section or Clip in a Viewer's cutting plane list.
+
+    Parameters
+    ----------
+    plane
+        The oriented world-space plane.
+    mode
+        Whether the entry creates a section outline or also trims the geometry.
+    name
+        The label displayed in the sidebar.
+    enabled
+        Whether the plane contributes to the viewport drawing.
+    guid
+        The stable identifier retained when updating the entry.
+    line_weight
+        The section outline width in logical pixels.
+    line_color
+        The outline color as a normalized RGB triple.
+    fill_color
+        The optional normalized RGB color inside closed section contours.
+
+    Examples
+    --------
+    >>> from compas.geometry import Plane
+    >>> cut = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Level 1")
+    >>> cut.name, cut.enabled
+    ('Level 1', True)
+
+    """
+
+    plane: "Plane"
+    mode: CutMode
+    name: str
+    enabled: bool = True
+    guid: UUID = field(default_factory=uuid4)
+    line_weight: float = field(default=2.0, kw_only=True)
+    line_color: RGB = field(default=(0.85, 0.28, 0.08), kw_only=True)
+    fill_color: RGB | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        """Validate the stroke width and store immutable RGB colors.
+
+        Examples
+        --------
+        >>> from compas.geometry import Plane
+        >>> cut = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Level", fill_color=(1.0, 0.9, 0.8))
+        >>> cut.fill_color
+        (1.0, 0.9, 0.8)
+
+        """
+        if not isfinite(self.line_weight) or self.line_weight <= 0:
+            raise ValueError("The section line weight must be finite and positive.")
+        for name in ("line_color", "fill_color"):
+            color = getattr(self, name)
+            if color is None and name == "fill_color":
+                continue
+            if color is None or len(color) != 3 or not all(0 <= channel <= 1 for channel in color):
+                raise ValueError(f"{name.replace('_', ' ').capitalize()} needs three RGB values from zero to one.")
+            object.__setattr__(self, name, tuple(color))
 
 
 @dataclass(frozen=True, slots=True)

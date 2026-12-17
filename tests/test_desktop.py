@@ -3,6 +3,7 @@
 from dataclasses import replace
 from math import pi
 from threading import Event
+from xml.etree.ElementTree import parse
 
 import numpy as np
 import pytest
@@ -85,6 +86,7 @@ from compas.geometry import Polyline
 from compas.geometry import Quaternion
 from compas.geometry import Rotation
 from compas.geometry import Scale
+from compas.geometry import Torus
 from compas.geometry import Transformation
 from compas.geometry import Translation
 from compas.geometry import Vector
@@ -122,6 +124,8 @@ from compas.scene import TextAnnotation
 from compas.scene import VectorObject
 from compas.scene import VolMeshObject
 from compas.scene import register_scene_operation
+from compas_desktop import CutMode
+from compas_desktop import CuttingPlane
 from compas_desktop import GridSettings
 from compas_desktop import RenderMode
 from compas_desktop import SceneDocument
@@ -146,6 +150,7 @@ from compas_desktop.rendering import MeshRenderer
 from compas_desktop.rendering import SceneDrawing
 from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.standard import DefaultViewerUI
+from compas_desktop.standard import register_cut_plane_actions
 from compas_desktop.standard import register_sidebar_actions
 from compas_desktop.standard.geometry_dialog import GeometryDialog
 from compas_desktop.theme import DARK_THEME
@@ -174,7 +179,7 @@ def test_first_scene_tutorial_shares_data_across_placements(tmp_path, example_vi
         assert first.item is second.item and first.transformation != second.transformation
         assert tuple(viewer.editor.document.item_store) == (first.item_guid,)
         sidebar = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
-        assert [sidebar.tabText(index) for index in range(sidebar.count())] == ["Scene", "Data", "Annotations"]
+        assert [sidebar.tabText(index) for index in range(sidebar.count())] == ["Scene", "Data", "Annotations", "Cutting Planes"]
 
         viewer.select_object(second.guid)
         assert viewer.selected_object_guids == (second.guid,)
@@ -2864,7 +2869,7 @@ def test_data_tab_tracks_document_items_and_details(tmp_path):
         tabs = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
         table = tabs.findChild(QTableWidget, "viewerDataTable")
         details = tabs.findChild(QTextBrowser, "viewerDataDetails")
-        assert [tabs.tabText(i) for i in range(tabs.count())] == ["Scene", "Data", "Annotations"]
+        assert [tabs.tabText(i) for i in range(tabs.count())] == ["Scene", "Data", "Annotations", "Cutting Planes"]
         assert tabs.currentIndex() == 0
         tabs.setCurrentIndex(2)
         assert tabs.currentWidget().objectName() == "viewerAnnotations"
@@ -3282,8 +3287,12 @@ def test_action_overview_searches_and_runs_the_viewer_registry(monkeypatch):
         run = next(button for button in buttons.buttons() if button.text() == "Run")
         rows = {table.item(row, 0).data(Qt.ItemDataRole.UserRole): row for row in range(table.rowCount())}
         assert rows.keys() == viewer._actions.keys()
+        assert table.item(rows["viewer.add_clip_plane"], 1).text() == "View › Cutting Planes"
         assert table.item(rows["viewer.fit"], 2).text() == "H"
 
+        search.setText("cutting planes export")
+        assert [key for key, row in rows.items() if not table.isRowHidden(row)] == ["viewer.export_cut_plane"]
+        assert table.item(table.currentRow(), 3).text() == "Unavailable" and not run.isEnabled()
         search.setText("nothing matches this phrase")
         assert table.isHidden() and not run.isEnabled()
         search.setText("example.toggle_grid")
@@ -3715,14 +3724,14 @@ def test_distance_hover_replaces_a_pending_projection_after_camera_change(monkey
         viewer.window.close()
 
 
-def test_flat_menu_dividers_and_render_mode_checks_follow_viewer_state():
+def test_view_menu_dividers_and_render_mode_checks_follow_viewer_state():
     config = ViewerConfig(viewport=ViewportConfig(initial_render_mode=RenderMode.FLAT))
     viewer = Viewer(SceneDocument(Scene()), config=config)
     try:
         menubar_view = next(action for action in viewer.window.menuBar().actions() if action.text() == "View")
         entries = menubar_view.menu().actions()
-        assert sum(action.isSeparator() for action in entries) == 5
-        assert all(action.menu() is None for action in entries)
+        assert sum(action.isSeparator() for action in entries) == 6
+        assert [action.text() for action in entries if action.menu() is not None] == ["Cutting Planes"]
         shortcuts = {action.text(): action.shortcut().toString() for action in entries if not action.shortcut().isEmpty()}
         assert shortcuts == {"Perspective": "1", "Top": "2", "Front": "3", "Right": "4", "Fit Scene": "H", "Focus Selected": "F"}
         modes = {mode: _menu_action(viewer, "View", mode.value) for mode in RenderMode}
@@ -3785,6 +3794,323 @@ def test_native_render_modes_change_pixels_and_wireframe_pick_targets(applicatio
         assert viewer.view is View.TOP
     finally:
         window.close()
+
+
+def test_native_cutting_plane_menu_updates_preview_and_picking(application, tmp_path):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
+    target = scene.add(mesh, face_color=Color.blue(), show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+
+    class CutMenu:
+        def register(self, registry):
+            registry.set_layout(WindowLayout(menus=(Menu("View", register_cut_plane_actions(registry)),)))
+
+    viewer = Viewer(SceneDocument(scene), config=config, extensions=(CutMenu(),))
+    window, viewport = viewer.window, viewer._viewport
+    edit = _menu_action(viewer, "View", "Cutting Planes…")
+    clear = _menu_action(viewer, "View", "Hide All Cutting Planes")
+
+    def activate_mode(mode, *, reverse=False):
+        def set_dialog():
+            dialog = application.activeModalWidget()
+            dialog.findChild(QComboBox).setCurrentText(mode.value)
+            if reverse:
+                flip = next(button for button in dialog.findChildren(QPushButton) if button.text() == "Reverse Normal")
+                QTest.mouseClick(flip, Qt.MouseButton.LeftButton)
+            QTest.keyClick(dialog, Qt.Key.Key_Return)
+
+        QTimer.singleShot(0, set_dialog)
+        edit.trigger()
+        assert viewer.cut_mode is mode
+
+    def pixels():
+        return _pixels(viewport.grabFramebuffer())[:, :3]
+
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        archive = tmp_path / "cut.compasscene"
+        viewer.save_document(archive)
+        assert not clear.isEnabled()
+        blue = np.count_nonzero(np.all(pixels() == [0, 0, 255], axis=1))
+        assert blue > 1000
+
+        activate_mode(CutMode.SECTION)
+        assert clear.isEnabled()
+        section = pixels()
+        assert not np.any(np.all(section == [0, 0, 255], axis=1))
+        assert np.count_nonzero(np.all(np.abs(section.astype(int) - [217, 71, 20]) <= 1, axis=1)) > 50
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
+        assert viewer.selected_object_guid == target.guid
+        viewer.select_object(None)
+
+        activate_mode(CutMode.CLIP, reverse=True)
+        assert viewer.cut_plane.normal.x == -1
+        clipped = pixels()
+        clipped_blue = np.count_nonzero(np.all(clipped == [0, 0, 255], axis=1))
+        assert 0.45 * blue < clipped_blue < 0.55 * blue
+        for sign in (-1, 1):
+            position = viewport.rect().center() + QPoint(sign * viewport.width() // 8, 0)
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=position)
+            assert viewer.selected_object_guid == (target.guid if sign > 0 else None)
+
+        clear.trigger()
+        assert viewer.cut_plane is None and not clear.isEnabled()
+        assert len(viewer.cutting_planes) == 1 and not viewer.cutting_planes[0].enabled
+        assert not viewer.has_unsaved_changes
+        viewer.set_cut_plane(Plane.worldXY())
+        viewer.open_document(archive)
+        assert viewer.cut_mode is None and not clear.isEnabled()
+    finally:
+        window.close()
+
+
+def test_cutting_planes_tab_edits_selected_plane_and_resizes_focus(tmp_path):
+    scene = Scene()
+    scene.add(Box(2, 2, 2))
+    viewer = Viewer(SceneDocument(scene))
+    viewer.save_document(tmp_path / "cutting-planes.compasscene")
+    window = viewer.window
+    dock = window.findChild(QDockWidget, "viewer.scene")
+    tabs = window.findChild(QTabWidget, "viewerSidebarTabs")
+    panel = tabs.widget(3)
+    tree = panel.findChild(QTreeWidget, "viewerCutPlaneTree")
+    settings = panel.findChild(QScrollArea, "viewerSettingsScroll")
+    splitter = panel.findChild(QSplitter, "viewerCutPlaneSplitter")
+    name = panel.findChild(QLineEdit, "cuttingPlane.name")
+    offset = panel.findChild(QDoubleSpinBox, "cuttingPlane.offset")
+    mode = panel.findChild(QComboBox, "cuttingPlane.mode")
+    group = panel.findChild(QGroupBox)
+    buttons = {button.text(): button for button in panel.findChildren(QPushButton)}
+    assert "Add Section" not in buttons and "Add Clip" not in buttons
+    menu = _menu_action(viewer, "View", "Cutting Planes").menu()
+    actions = {action.text(): action for action in menu.actions() if not action.isSeparator()}
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        actions["Show Cutting Planes"].trigger()
+        assert tabs.currentWidget() is panel
+        tabs.setCurrentIndex(0)
+        tab_bar = tabs.tabBar()
+        QTest.mouseClick(tab_bar, Qt.MouseButton.LeftButton, pos=tab_bar.tabRect(3).center())
+        assert tabs.currentWidget() is panel and settings.isVisible()
+        assert not name.isVisible()
+        assert not buttons["Remove"].isVisible() and not buttons["Apply"].isVisible()
+        assert not actions["Remove Selected Plane"].isEnabled()
+
+        actions["Add Section"].trigger()
+        dock.hide()
+        actions["Add Clip"].trigger()
+        assert dock.isVisible() and tabs.currentWidget() is panel
+        assert [tree.topLevelItem(index).text(1) for index in range(tree.topLevelItemCount())] == ["Section", "Clip"]
+        section, clip = viewer.cutting_planes
+        assert name.text() == clip.name and mode.currentText() == "Clip"
+        footer = buttons["Apply"].parentWidget()
+        assert footer is buttons["Remove"].parentWidget()
+        assert footer.parentWidget() is group.parentWidget()
+        assert footer.geometry().top() > group.geometry().bottom()
+        assert buttons["Remove"].geometry().top() == buttons["Apply"].geometry().top()
+        assert 0 <= buttons["Apply"].geometry().left() - buttons["Remove"].geometry().right() < 20
+        assert footer.width() - buttons["Apply"].geometry().right() < 20
+
+        menu.aboutToShow.emit()
+        assert actions["Edit Settings…"].isEnabled()
+        actions["Edit Settings…"].trigger()
+        name.clear()
+        menu.aboutToShow.emit()
+        assert not actions["Apply Settings"].isEnabled()
+        name.setText("Upper cut")
+        offset.setValue(0.5)
+        actions["Reverse Normal"].trigger()
+        assert viewer.cutting_planes[1].plane.normal.x == 1 and offset.value() == -0.5
+        menu.aboutToShow.emit()
+        actions["Apply Settings"].trigger()
+        restored_section, edited_clip = viewer.cutting_planes
+        assert restored_section.guid == section.guid and restored_section.plane == section.plane
+        assert edited_clip.guid == clip.guid and edited_clip.name == "Upper cut"
+        assert edited_clip.plane.point.x == 0.5 and edited_clip.plane.normal.x == -1
+
+        handle = splitter.handle(1)
+        initial = splitter.sizes()
+        center = handle.rect().center()
+        end = center - QPoint(0, 55)
+        QTest.mousePress(handle, Qt.MouseButton.LeftButton, pos=center)
+        QTest.mouseMove(handle, end)
+        QTest.mouseRelease(handle, Qt.MouseButton.LeftButton, pos=end)
+        assert splitter.sizes()[1] >= initial[1] + 40
+
+        row = tree.topLevelItem(0)
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(row).center())
+        assert name.text() == section.name
+        mode.setCurrentText("Clip")
+        QTest.mouseClick(buttons["Apply"], Qt.MouseButton.LeftButton)
+        assert tree.topLevelItem(0).text(1) == "Clip"
+        row.setCheckState(0, Qt.CheckState.Unchecked)
+        assert [entry.enabled for entry in viewer.cutting_planes] == [False, True]
+        menu.aboutToShow.emit()
+        assert actions["Show Selected Plane"].isEnabled() and not actions["Hide Selected Plane"].isEnabled()
+        actions["Show Selected Plane"].trigger()
+        assert all(entry.enabled for entry in viewer.cutting_planes)
+        actions["Hide Selected Plane"].trigger()
+        assert [entry.enabled for entry in viewer.cutting_planes] == [False, True]
+        actions["Remove Selected Plane"].trigger()
+        assert [entry.guid for entry in viewer.cutting_planes] == [clip.guid]
+        actions["Add Section"].trigger()
+        assert len(viewer.cutting_planes) == 2 and viewer.cutting_planes[-1].mode is CutMode.SECTION
+        QTest.mouseClick(buttons["Remove"], Qt.MouseButton.LeftButton)
+        assert [entry.guid for entry in viewer.cutting_planes] == [clip.guid]
+        assert not viewer.has_unsaved_changes
+        viewer.new_document()
+        assert tree.topLevelItemCount() == 0 and not name.isVisible()
+    finally:
+        window.close()
+
+
+def test_cutting_plane_menu_exports_the_selected_section_as_plane_aligned_svg(tmp_path, monkeypatch):
+    scene = Scene()
+    frame = Frame([12, 34, 56], [-1, 1, 0], [0, 0, 1])
+    box = scene.add(Box(4, 2, 6, frame=frame))
+    scene.add(Box(12, 12, 12, frame=frame))
+    viewer = Viewer(SceneDocument(scene))
+    destination = tmp_path / "oblique-section"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(destination), ""))
+    menu = _menu_action(viewer, "View", "Cutting Planes").menu()
+    export = _menu_action(viewer, "View", "Cutting Planes", "Export Selected Plane…")
+    try:
+        assert not export.isEnabled()
+        viewer.select_object(box.guid)
+        viewer.isolate_selected()
+        cut = CuttingPlane(Plane(frame.point, frame.normal), CutMode.SECTION, "Oblique & isolated", enabled=False)
+        other = CuttingPlane(Plane([0, 0, 0], [0, 0, 1]), CutMode.CLIP, "Other plane")
+        viewer.set_cutting_planes([cut, other])
+        camera = viewer.camera_settings
+        menu.aboutToShow.emit()
+        assert export.isEnabled()
+        export.trigger()
+
+        svg = parse(destination.with_suffix(".svg")).getroot()
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        assert svg.findtext("svg:title", namespaces=ns) == cut.name
+        assert float(svg.attrib["width"]) == 1200
+        (path,) = svg.findall("svg:g/svg:path", ns)
+        points = np.array([float(token) for token in path.attrib["d"].split() if token not in {"M", "L"}]).reshape(-1, 2)
+        np.testing.assert_allclose(np.ptp(points, axis=0), [4, 2], atol=1e-5)
+        assert viewer.camera_settings == camera and viewer.selected_object_guids == (box.guid,)
+        assert [entry.enabled for entry in viewer.cutting_planes] == [False, True]
+    finally:
+        viewer.window.close()
+
+
+def test_section_svg_exports_line_styles_and_a_fill_with_a_hole(tmp_path):
+    scene = Scene()
+    scene.add(Torus(1.0, 0.35), u_resolution=24, v_resolution=16)
+    viewer = Viewer(SceneDocument(scene))
+    cut = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Ring", line_weight=6, line_color=(0, 0.5, 1), fill_color=(1, 1, 0))
+    path = tmp_path / "ring.svg"
+    try:
+        viewer.set_cutting_planes([cut])
+        viewer.export_cutting_plane(cut.guid, path)
+        svg = parse(path).getroot()
+        ns = {"svg": "http://www.w3.org/2000/svg"}
+        fills, strokes = svg.findall("svg:g", ns)
+        assert fills.attrib == {"fill": "#ffff00", "fill-rule": "evenodd"}
+        (fill,) = fills.findall("svg:path", ns)
+        assert fill.attrib["d"].count("M ") == 2
+        assert fill.attrib["d"].count(" Z") == 2
+        assert strokes.attrib["stroke"] == "#0080ff"
+        scale = float(svg.attrib["width"]) / float(svg.attrib["viewBox"].split()[2])
+        assert float(strokes.attrib["stroke-width"]) * scale == pytest.approx(6)
+    finally:
+        viewer.window.close()
+
+
+def test_native_cutting_plane_style_controls_update_viewport_and_clip_export(application, tmp_path, monkeypatch):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs native Qt with OpenGL.")
+
+    scene = Scene()
+    scene.add(Box(2, 2, 1), color=Color.green(), show_edges=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    cut = CuttingPlane(Plane.worldXY(), CutMode.CLIP, "Clip")
+    viewer.set_cutting_planes([cut])
+    viewer.run_action("viewer.edit_cut_plane")
+    window, viewport = viewer.window, viewer._viewport
+    settings = window.findChild(QWidget, "viewerCutPlaneSettings")
+    swatches = iter((QColor("#ff00ff"), QColor("#00bfff")))
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *args: next(swatches))
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        settings.findChild(QDoubleSpinBox, "cuttingPlane.lineWeight").setValue(6)
+        settings.findChild(QPushButton, "cuttingPlane.lineColor").click()
+        settings.findChild(QPushButton, "cuttingPlane.fillColor").click()
+        assert viewer.cutting_planes[0] == cut
+        viewer.run_action("viewer.apply_cut_plane")
+        (styled,) = viewer.cutting_planes
+        assert styled.line_weight == 6 and styled.line_color == (1, 0, 1)
+        assert styled.fill_color == pytest.approx((0, 191 / 255, 1))
+        assert styled.guid == cut.guid
+
+        image = viewport.grabFramebuffer()
+        assert image.pixelColor(image.rect().center()).getRgb()[:3] == (0, 191, 255)
+        assert np.count_nonzero(np.all(_pixels(image)[:, :3] == (255, 0, 255), axis=1)) > 60
+        path = tmp_path / "styled.png"
+        viewer.export_cutting_plane(cut.guid, path, size=(400, 300))
+        image = QImage(str(path))
+        assert image.pixelColor(image.rect().center()).getRgb()[:3] == (0, 191, 255)
+        assert np.count_nonzero(np.all(_pixels(image)[:, :3] == (255, 0, 255), axis=1)) > 60
+
+        clear = next(button for button in settings.findChildren(QPushButton) if button.text() == "Clear")
+        clear.click()
+        viewer.run_action("viewer.apply_cut_plane")
+        assert viewer.cutting_planes[0].fill_color is None
+    finally:
+        window.close()
+
+
+def test_native_clip_export_renders_retained_geometry_in_both_projections(application, tmp_path, monkeypatch):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs native Qt with OpenGL.")
+
+    scene = Scene()
+    scene.add(Box(1.2, 1.6, 1, frame=Frame([-1, 0, 0])), color=Color.red(), show_edges=False)
+    scene.add(Box(1.2, 1.6, 0.3, frame=Frame([1, 0, -4])), color=Color.blue(), show_edges=False)
+    scene.add(Box(1.6, 1.6, 1, frame=Frame([0, 0, 3])), color=Color.green(), show_edges=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    cut = CuttingPlane(Plane.worldXY(), CutMode.CLIP, "Floor clip")
+    viewer.set_cutting_planes([cut])
+    orthographic = tmp_path / "orthographic.png"
+    perspective = tmp_path / "perspective.png"
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *args, **kwargs: ("Perspective", True))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(perspective), ""))
+    monkeypatch.setattr(QMessageBox, "critical", lambda _parent, title, message: pytest.fail(f"{title}\n{message}"))
+    try:
+        viewer.export_cutting_plane(cut.guid, orthographic)
+        viewer.window.show()
+        assert QTest.qWaitForWindowExposed(viewer.window, 4000)
+        camera = viewer.camera_settings
+        before_export = viewer._viewport.grabFramebuffer()
+        _menu_action(viewer, "View", "Cutting Planes", "Export Selected Plane…").trigger()
+        assert viewer.camera_settings == camera
+        assert before_export == viewer._viewport.grabFramebuffer()
+
+        blue_counts = []
+        for path in (orthographic, perspective):
+            image = QImage(str(path))
+            assert (image.width(), image.height()) == (1600, 1200)
+            pixels = _pixels(image)[:, :3]
+            assert np.count_nonzero(np.all(pixels == [255, 0, 0], axis=1)) > 1000
+            assert not np.any(np.all(pixels == [0, 255, 0], axis=1))
+            blue_counts.append(np.count_nonzero(np.all(pixels == [0, 0, 255], axis=1)))
+        assert 1000 < blue_counts[1] < blue_counts[0] / 2
+    finally:
+        viewer.window.close()
 
 
 def test_scene_and_data_sidebar_actions_are_available_from_menus(monkeypatch):
@@ -3905,13 +4231,19 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
     dock = window.findChild(QDockWidget, "viewer.scene")
     tree = dock.findChild(QTreeWidget, "viewerSceneTree")
     tabs = dock.findChild(QTabWidget, "viewerSidebarTabs")
-    scene_panel, data_panel, annotations = (tabs.widget(index) for index in range(3))
-    data_handle = tabs.findChild(QSplitter, "viewerDataSplitter").handle(1)
+    scene_panel, data_panel, annotations, cutting_planes = (tabs.widget(index) for index in range(4))
+    scene_splitter = scene_panel.findChild(QSplitter, "viewerSceneSplitter")
+    data_splitter = tabs.findChild(QSplitter, "viewerDataSplitter")
     annotation_splitter = annotations.findChild(QSplitter, "viewerAnnotationSplitter")
+    cut_splitter = cutting_planes.findChild(QSplitter, "viewerCutPlaneSplitter")
+    scene_handle = scene_splitter.handle(1)
+    data_handle = data_splitter.handle(1)
     annotation_handle = annotation_splitter.handle(1)
+    cut_handle = cut_splitter.handle(1)
     settings = scene_panel.findChild(QScrollArea)
     viewer.select_object(point.guid)
     viewer.select_annotations((note.guid,))
+    viewer.set_cutting_planes([CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Survey section")])
     canvas = settings.widget()
     inspector = canvas.findChild(QWidget, "viewerObjectSettings")
     name_field = inspector.findChild(QLineEdit, "object.name")
@@ -3920,7 +4252,13 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
     annotation_canvas = annotation_scroll.widget()
     annotation_inspector = annotation_canvas.findChild(QWidget, "viewerAnnotationSettings")
     annotation_info = next(group for group in annotation_inspector.findChildren(QGroupBox) if group.title() == "Info")
-    data_view = data_panel.findChild(QTableWidget, "viewerDataTable").viewport()
+    data_table = data_panel.findChild(QTableWidget, "viewerDataTable")
+    data_details = data_panel.findChild(QTextBrowser, "viewerDataDetails")
+    cut_tree = cutting_planes.findChild(QTreeWidget, "viewerCutPlaneTree")
+    cut_canvas = cutting_planes.findChild(QScrollArea).widget()
+    cut_group = cutting_planes.findChild(QGroupBox)
+    cut_buttons = [button for button in cutting_planes.findChildren(QPushButton) if button.text() in {"Remove", "Apply"}]
+    assert len(cut_buttons) == 2
     tabs.setCurrentWidget(scene_panel)
     window.show()
     window.raise_()
@@ -3938,13 +4276,20 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
             viewer.set_appearance(appearance)
             tree_color = QColor(theme.sidebar_tree or theme.panel)
             settings_color = QColor(theme.sidebar_settings or theme.panel)
-            assert settings_color.lightness() > tree_color.lightness()
-            for pane, color in ((tree.viewport(), tree_color), (settings.viewport(), settings_color)):
-                pixels = _pixels(pane.grab().toImage())[:, :3]
-                assert np.count_nonzero(np.all(pixels == color.getRgb()[:3], axis=1)) > len(pixels) / 2
+            group_color = QColor(theme.sidebar_group or theme.panel)
+            header_color = QColor(theme.sidebar_header or theme.window)
+            button_color = QColor(theme.sidebar_button or theme.window)
+            assert group_color != settings_color
+            assert button_color != settings_color
+            assert header_color not in (tree_color, QColor(theme.panel))
+            assert all(splitter.handleWidth() == theme.sidebar_divider_width for splitter in (scene_splitter, data_splitter, annotation_splitter, cut_splitter))
+            pixels = _pixels(tree.viewport().grab().toImage())[:, :3]
+            assert np.count_nonzero(np.all(pixels == tree_color.getRgb()[:3], axis=1)) > len(pixels) / 2
+            settings_pixels = _pixels(settings.viewport().grab().toImage())[:, :3]
+            assert np.any(np.all(settings_pixels == settings_color.getRgb()[:3], axis=1))
+            assert np.any(np.all(settings_pixels == group_color.getRgb()[:3], axis=1))
 
-            pixels = _pixels(settings.viewport().grab().toImage())[:, :3]
-            assert np.any(np.all(pixels == QColor(theme.text).getRgb()[:3], axis=1))
+            assert np.any(np.all(settings_pixels == QColor(theme.text).getRgb()[:3], axis=1))
             pixels = _pixels(tree.viewport().grab().toImage())[:, :3]
             assert np.any(np.all(pixels == QColor(theme.accent).getRgb()[:3], axis=1))
 
@@ -3959,21 +4304,44 @@ def test_native_sidebar_background_and_text_follow_theme_changes(application):
             name_field.setFocus()
             assert name_field.grab().toImage().pixelColor(center_x, 0) == QColor(theme.accent)
 
+            scene_divider = scene_handle.grab().toImage()
             tabs.setCurrentWidget(data_panel)
-            assert data_view.grab().toImage().pixelColor(2, 2) == QColor(theme.panel)
+            assert data_table.viewport().grab().toImage().pixelColor(2, 2) == QColor(theme.panel)
+            assert data_details.viewport().grab().toImage().pixelColor(2, 2) == settings_color
+            header_pixels = _pixels(data_table.horizontalHeader().grab().toImage())[:, :3]
+            assert np.count_nonzero(np.all(header_pixels == header_color.getRgb()[:3], axis=1)) > len(header_pixels) / 2
             data_divider = data_handle.grab().toImage()
             tabs.setCurrentWidget(annotations)
             annotation_divider = annotation_handle.grab().toImage()
-            assert annotation_divider.height() == data_divider.height()
-            assert annotation_divider.pixelColor(annotation_divider.rect().center()) == data_divider.pixelColor(data_divider.rect().center()) == QColor(theme.divider)
-            for pane, color in ((annotation_tree.viewport(), tree_color), (annotation_scroll.viewport(), settings_color)):
-                pixels = _pixels(pane.grab().toImage())[:, :3]
-                assert np.count_nonzero(np.all(pixels == color.getRgb()[:3], axis=1)) > len(pixels) / 2
+            annotation_pixels = _pixels(annotation_tree.viewport().grab().toImage())[:, :3]
+            assert np.count_nonzero(np.all(annotation_pixels == tree_color.getRgb()[:3], axis=1)) > len(annotation_pixels) / 2
             assert annotation_canvas.grab().toImage().pixelColor(2, 2) == settings_color
             assert annotation_inspector.grab().toImage().pixelColor(2, 2) == settings_color
+            header_pixels = _pixels(annotation_tree.header().grab().toImage())[:, :3]
+            assert np.count_nonzero(np.all(header_pixels == header_color.getRgb()[:3], axis=1)) > len(header_pixels) / 2
             info_image = annotation_info.grab().toImage()
             assert info_image.pixelColor(0, info_image.height() // 2) == QColor(theme.divider)
-            assert info_image.pixelColor(round(4 * info_image.devicePixelRatio()), info_image.height() // 2) == settings_color
+            assert info_image.pixelColor(round(4 * info_image.devicePixelRatio()), info_image.height() // 2) == group_color
+
+            tabs.setCurrentWidget(cutting_planes)
+            cut_divider = cut_handle.grab().toImage()
+            for divider in (scene_divider, data_divider, annotation_divider, cut_divider):
+                assert divider.height() == data_divider.height()
+                assert divider.pixelColor(divider.rect().center()) == QColor(theme.divider)
+            header_pixels = _pixels(cut_tree.header().grab().toImage())[:, :3]
+            assert np.count_nonzero(np.all(header_pixels == header_color.getRgb()[:3], axis=1)) > len(header_pixels) / 2
+            assert cut_canvas.grab().toImage().pixelColor(2, 2) == settings_color
+            group_image = cut_group.grab().toImage()
+            assert group_image.pixelColor(round(4 * group_image.devicePixelRatio()), group_image.height() // 2) == group_color
+            for button in cut_buttons:
+                pixels = _pixels(button.grab().toImage())[:, :3]
+                assert np.count_nonzero(np.all(pixels == button_color.getRgb()[:3], axis=1)) > len(pixels) / 2
+            for field in cutting_planes.findChildren(QDoubleSpinBox):
+                editor = field.findChild(QLineEdit)
+                pixels = _pixels(editor.grab().toImage())[:, :3]
+                assert np.count_nonzero(np.all(pixels == QColor(theme.window).getRgb()[:3], axis=1)) > len(pixels) / 2
+                assert np.any(np.all(pixels == QColor(theme.text).getRgb()[:3], axis=1))
+                assert editor.contentsRect().width() >= editor.fontMetrics().horizontalAdvance("-1.000000")
             tabs.setCurrentWidget(scene_panel)
 
         tabs.setCurrentWidget(annotations)
