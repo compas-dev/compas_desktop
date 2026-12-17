@@ -31,12 +31,6 @@ def example_viewer_call(monkeypatch):
 
 
 @pytest.fixture
-def inspection_example(example_viewer_call):
-    """Capture the launch configuration from the customisation guide."""
-    return example_viewer_call("customisation/inspection_viewer")
-
-
-@pytest.fixture
 def masonry_document():
     """Build a wall with independent placements of shared mesh geometry."""
     scene = Scene(context="ViewerPrototype")

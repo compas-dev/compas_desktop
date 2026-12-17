@@ -142,7 +142,7 @@ Plane exports request an independent drawing for the selected cut from the prese
 
 ## Baseline and review point
 
-Use the bare Viewer, then compare the standard window and the [inspection Viewer](../customisation/window-layouts.md#run-the-inspection-viewer). The three layouts share the same viewport behavior.
+The bare Viewer, standard window, and [custom layouts](../customisation/window-layouts.md) share the same viewport behavior.
 
 The prototype draws bound Core meshes, point markers, line segments, analytic conics, polylines, and polygons. It establishes the setup-time extension API and a complete path from generated settings through rendering, undo, and save/reopen. Saved revision history and masonry calculations can each get their own small implementation once this structure has been reviewed. Keep decisions that change a boundary in this document alongside the code.
 

@@ -4,10 +4,28 @@ A [Panel][compas_desktop.extensions.Panel] is a factory that receives the Viewer
 
 ## Follow the active selection
 
-The [inspection Viewer](window-layouts.md#run-the-inspection-viewer) uses a label to display selected object names. It reads selection from the Viewer and resolves the GUIDs against the current Core scene.
+To display selected object names, read selection from the Viewer and resolve the GUIDs against the current Core scene.
 
-```{.python .example-code}
---8<-- "docs/examples/customisation/inspection_viewer.py:selection"
+```python
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
+
+from compas_desktop import Viewer
+
+
+def selection_summary(viewer: Viewer) -> QLabel:
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+
+    def update() -> None:
+        names = [viewer.scene.object(guid).name for guid in viewer.selected_object_guids]
+        label.setText("\n".join(names) if names else "Select an object in the scene.")
+
+    viewer.selection_changed.connect(update)
+    viewer.scene_refreshed.connect(update)
+    update()
+    return label
 ```
 
 Inside `register(registry)`, add the panel.

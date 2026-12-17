@@ -141,6 +141,7 @@ from compas_desktop.desktop.viewport import surface_format
 from compas_desktop.editor import RenameObject
 from compas_desktop.editor import SetObjectAttribute
 from compas_desktop.extensions import Action
+from compas_desktop.extensions import ExtensionRegistry
 from compas_desktop.extensions import Menu
 from compas_desktop.extensions import Panel
 from compas_desktop.extensions import WindowLayout
@@ -152,6 +153,7 @@ from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.standard import DefaultViewerUI
 from compas_desktop.standard import register_cut_plane_actions
 from compas_desktop.standard import register_sidebar_actions
+from compas_desktop.standard import scene_panel
 from compas_desktop.standard.geometry_dialog import GeometryDialog
 from compas_desktop.theme import DARK_THEME
 from compas_desktop.theme import LIGHT_THEME
@@ -732,15 +734,55 @@ def test_viewer_uses_registered_scene_operation_at_startup_and_refresh(masonry_d
     viewer._window.close()
 
 
-def test_customisation_example_shares_actions_and_tracks_the_active_selection(inspection_example):
-    viewer = Viewer(*inspection_example.args, **inspection_example.kwargs)
+@pytest.fixture
+def selection_ui():
+    """Supply a custom layout for the action and selection integration checks."""
+
+    class SelectionUI:
+        def register(self, registry: ExtensionRegistry) -> None:
+            registry.add_action(Action("app.elevation", "Elevation", self.show_elevation, shortcut="Shift+E"))
+            registry.add_action(Action("app.fit", "Fit Scene", Viewer.fit_scene))
+            registry.add_panel(Panel("app.selection", "Selection Summary", self.selection_summary))
+            registry.add_panel(scene_panel())
+            registry.set_layout(
+                WindowLayout(
+                    menus=(Menu("View", ("app.elevation", None, "app.fit")),),
+                    toolbar=("app.elevation", "app.fit"),
+                    left_panel="app.selection",
+                    right_panel="viewer.scene",
+                )
+            )
+
+        def show_elevation(self, viewer: Viewer) -> None:
+            viewer.set_view(View.FRONT)
+            viewer.fit_scene()
+
+        def selection_summary(self, viewer: Viewer) -> QLabel:
+            label = QLabel()
+
+            def update() -> None:
+                names = [viewer.scene.object(guid).name for guid in viewer.selected_object_guids]
+                label.setText("\n".join(names) if names else "Select an object in the scene.")
+
+            viewer.selection_changed.connect(update)
+            viewer.scene_refreshed.connect(update)
+            update()
+            return label
+
+    return SelectionUI()
+
+
+def test_custom_layout_shares_actions_and_tracks_the_active_selection(selection_ui):
+    scene = Scene()
+    scene.add(Box(2.4, 1.2, 0.65), name="Base")
+    viewer = Viewer(SceneDocument(scene), extensions=(selection_ui,))
     window = viewer.window
     try:
         elevation = _menu_action(viewer, "View", "Elevation")
         fit_scene = _menu_action(viewer, "View", "Fit Scene")
         assert window.findChild(QToolBar).actions() == [elevation, fit_scene]
         assert viewer.has_sidebar("left") and viewer.has_sidebar("right")
-        summary = window.findChild(QDockWidget, "inspection.selection").findChild(QLabel)
+        summary = window.findChild(QDockWidget, "app.selection").findChild(QLabel)
         assert summary.text() == "Select an object in the scene."
         elevation.trigger()
         assert viewer.view is View.FRONT
@@ -827,13 +869,13 @@ def test_native_strokes_and_round_markers_have_smooth_edges(application, samples
 
 
 @pytest.mark.parametrize("profile", ["bare", "standard", "custom"])
-def test_native_viewport_draws_and_changes_view(profile, application, masonry_document, inspection_example):
+def test_native_viewport_draws_and_changes_view(profile, application, masonry_document, selection_ui):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     document = masonry_document
     document.scene.objects[0].color = Color.from_hex("#DD6622")
-    extensions = {"bare": (), "standard": None, "custom": inspection_example.kwargs["extensions"]}[profile]
+    extensions = {"bare": (), "standard": None, "custom": (selection_ui,)}[profile]
     background = (0.12, 0.18, 0.32)
     config = ViewerConfig(viewport=ViewportConfig(background=background))
     viewer = Viewer(document, config=config, extensions=extensions)

@@ -4,19 +4,37 @@ An [Action][compas_desktop.extensions.Action] pairs an ID with a callback that r
 
 ## Add a camera command
 
-The [inspection Viewer](window-layouts.md#run-the-inspection-viewer) uses public camera operations to switch views and frame the scene.
+Use the Viewer's camera operations to switch to the front view and frame the scene.
 
-```{.python .example-code}
---8<-- "docs/examples/customisation/inspection_viewer.py:elevation"
+```python
+from compas_desktop import View
+from compas_desktop import Viewer
+
+
+def show_elevation(viewer: Viewer) -> None:
+    viewer.set_view(View.FRONT)
+    viewer.fit_scene()
 ```
 
 Register the callback inside your extension's `register(registry)` method.
 
-```{.python .example-code}
---8<-- "docs/examples/customisation/inspection_viewer.py:action"
+```python
+from compas_desktop.assets import icon_resource
+from compas_desktop.extensions import Action
+
+registry.add_action(
+    Action(
+        "inspection.elevation",
+        "Elevation",
+        show_elevation,
+        icon=icon_resource("front"),
+        enabled=lambda viewer: bool(viewer.scene.objects),
+        shortcut="Shift+E",
+    )
+)
 ```
 
-The layout mounts the same action as **View → Elevation** and as a toolbar button. With the viewport focused, **Shift+E** invokes it. Shortcut strings use Qt's portable key sequence format. A mounted action's shortcut also appears beside its menu label.
+Use `inspection.elevation` in a [window layout](window-layouts.md#place-the-controls) to add it to a menu or toolbar. With the viewport focused, **Shift+E** invokes the mounted action. Shortcut strings use Qt's portable key sequence format. A mounted action's shortcut also appears beside its menu label.
 
 ## Reflect Viewer state
 

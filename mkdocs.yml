@@ -125,6 +125,7 @@ nav:
       - Actions: customisation/actions.md
       - Sidebar Panels: customisation/sidebar-panels.md
       - Appearance and Viewport: customisation/appearance.md
+      - Examples: customisation/examples.md
   - Reference:
       - Overview: reference/index.md
       - compas_desktop: reference/compas_desktop.md
