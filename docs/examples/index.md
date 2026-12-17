@@ -1,6 +1,6 @@
 # Examples
 
-Work through the seven lessons in order. Each script runs on its own from the Viewer checkout after [installation](../getting-started/installation.md).
+Work through the six lessons in order. Each script runs on its own from the Viewer checkout after [installation](../getting-started/installation.md).
 
 | Lesson | What you build |
 | --- | --- |
@@ -10,7 +10,8 @@ Work through the seven lessons in order. Each script runs on its own from the Vi
 | [Working with Annotations](working-with-annotations.md) | Text, an arrow, and fixed and associative dimensions. |
 | [Documents](documents.md) | A working scene that you save and reopen. |
 | [Exports](exports.md) | A full scene export, a glTF of the selection, and a data export. |
-| [Custom UI](custom-layout.md) | A masonry viewer with its own menu, toolbar, and inventory panel. |
+
+See [Customisation](../customisation/index.md) for application layouts, actions, sidebar panels, and themes.
 
 ## Geometry examples
 
@@ -18,6 +19,6 @@ Work through the seven lessons in order. Each script runs on its own from the Vi
 | --- | --- |
 | [Mixed Geometry](mixed-geometry.md) | Curves, surfaces, a mesh, and reference geometry. |
 | [Analytic Solids](analytic-solids.md) | Analytic solids, geometric edges, and box vertices. |
-| [Boundary Representations](boundary-representations.md) | A capped cylinder and a trimmed face using the optional COMPAS OCC backend. |
+| [Boundary Representations](boundary-representations.md) | A capped cylinder and a trimmed face with a circular hole. |
 | [Graphs](graphs.md) | Graph nodes and edges with independent display settings. |
 | [Volumetric Meshes](volumetric-meshes.md) | Volumetric cells and their unique faces, edges, and vertices. |

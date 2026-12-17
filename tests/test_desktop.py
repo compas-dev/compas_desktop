@@ -732,14 +732,28 @@ def test_viewer_uses_registered_scene_operation_at_startup_and_refresh(masonry_d
     viewer._window.close()
 
 
-def test_example_has_custom_controls_and_reuses_fit_scene(masonry_example):
-    viewer = Viewer(*masonry_example.args, **masonry_example.kwargs)
-    window = viewer._window
-    assert [action.text() for action in window.findChild(QToolBar).actions()] == ["Wall Elevation", "Fit Scene"]
-    assert [dock.windowTitle() for dock in window.findChildren(QDockWidget)] == ["Wall Inventory"]
-    _menu_action(viewer, "Wall", "Wall Elevation").trigger()
-    assert viewer.view is View.FRONT
-    window.close()
+def test_customisation_example_shares_actions_and_tracks_the_active_selection(inspection_example):
+    viewer = Viewer(*inspection_example.args, **inspection_example.kwargs)
+    window = viewer.window
+    try:
+        elevation = _menu_action(viewer, "View", "Elevation")
+        fit_scene = _menu_action(viewer, "View", "Fit Scene")
+        assert window.findChild(QToolBar).actions() == [elevation, fit_scene]
+        assert viewer.has_sidebar("left") and viewer.has_sidebar("right")
+        summary = window.findChild(QDockWidget, "inspection.selection").findChild(QLabel)
+        assert summary.text() == "Select an object in the scene."
+        elevation.trigger()
+        assert viewer.view is View.FRONT
+
+        target = viewer.scene.objects[0]
+        viewer.select_object(target.guid)
+        assert summary.text() == target.name
+        viewer.editor.execute(RenameObject(target.guid, "Renamed base"))
+        assert summary.text() == "Renamed base"
+        assert viewer.editor.undo()
+        assert summary.text() == "Base"
+    finally:
+        window.close()
 
 
 def test_open_action_replaces_document_and_updates_scene_panel(tmp_path, monkeypatch, masonry_document):
@@ -812,14 +826,14 @@ def test_native_strokes_and_round_markers_have_smooth_edges(application, samples
         window.close()
 
 
-@pytest.mark.parametrize("profile", ["bare", "standard", "masonry"])
-def test_native_viewport_draws_and_changes_view(profile, application, masonry_example):
+@pytest.mark.parametrize("profile", ["bare", "standard", "custom"])
+def test_native_viewport_draws_and_changes_view(profile, application, masonry_document, inspection_example):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
-    document = masonry_example.args[0]
+    document = masonry_document
     document.scene.objects[0].color = Color.from_hex("#DD6622")
-    extensions = {"bare": (), "standard": None, "masonry": masonry_example.kwargs["extensions"]}[profile]
+    extensions = {"bare": (), "standard": None, "custom": inspection_example.kwargs["extensions"]}[profile]
     background = (0.12, 0.18, 0.32)
     config = ViewerConfig(viewport=ViewportConfig(background=background))
     viewer = Viewer(document, config=config, extensions=extensions)
@@ -847,11 +861,16 @@ def test_native_viewport_draws_and_changes_view(profile, application, masonry_ex
             QTest.keyClick(viewport, Qt.Key.Key_2)
         else:
             actions = window.findChild(QToolBar).actions()
-            title = "Top" if profile == "standard" else "Wall Elevation"
+            title = "Top" if profile == "standard" else "Elevation"
             next(action for action in actions if action.text() == title).trigger()
         after = _pixels(viewport.grabFramebuffer())
         assert _shows_clay(after)
         assert np.count_nonzero(before != after) > 1000
+        if profile == "custom":
+            viewer.set_view(View.PERSPECTIVE)
+            viewport.setFocus()
+            QTest.keyClick(viewport, Qt.Key.Key_E, Qt.KeyboardModifier.ShiftModifier)
+            assert viewer.view is View.FRONT
     finally:
         window.close()
 

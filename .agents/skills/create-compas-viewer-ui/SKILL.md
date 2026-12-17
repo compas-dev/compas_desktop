@@ -5,7 +5,7 @@ description: Build or extend a COMPAS Desktop Viewer UI using its public extensi
 
 # Create a custom COMPAS Desktop UI
 
-Read the repository [agent guide](../../../AGENTS.md) and the [Viewer extension architecture](../../../docs/background/architecture.md#how-an-extension-works). Use the [masonry example](../../../docs/examples/masonry_viewer.py) as a runnable reference for an app-owned action, panel, and layout.
+Read the repository [agent guide](../../../AGENTS.md) and the [Viewer extension architecture](../../../docs/background/architecture.md#how-an-extension-works). Use the [Customisation guide](../../../docs/customisation/index.md) and its [inspection example](../../../docs/examples/customisation/inspection_viewer.py) as references for app-owned actions, panels, and layouts.
 
 ## Choose the layout
 

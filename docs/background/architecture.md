@@ -6,7 +6,7 @@ The [Viewer architecture diagrams](viewer-diagrams.md) trace startup, document s
 
 1. Develop this in a separate local project so the new design can be read from top to bottom. When a boundary starts accumulating special cases, revisit the underlying design before adding features. Renaming, moving, or deleting prototype code is part of the work.
 2. The base Viewer displays a COMPAS Core Scene and provides camera navigation. An application chooses the controls and their placement.
-3. The bundled standard UI is an extension. It uses the same registration and layout API as the masonry example. Passing no extension argument loads the standard UI. Passing an empty collection builds the bare viewport. Supplying a collection builds from those contributions.
+3. The bundled standard UI is an extension. It uses the same registration and layout API as [application layouts](../customisation/window-layouts.md). Passing no extension argument loads the standard UI. Passing an empty collection builds the bare viewport. Supplying a collection builds from those contributions.
 4. The Core Scene is context-agnostic and authoritative for authored visualization settings. Each context supplies a scene renderer. A context that keeps a live view can also use a presenter to synchronize it with the scene.
 5. Add packages when they have work to do. Each package has a role in the running Viewer. Keep the first implementation of each boundary small, then extend it in place.
 
@@ -26,7 +26,6 @@ The Viewer builds controls and labels from the editable attribute names declared
 | `interaction/` | Camera state, projection, and navigation math. |
 | `rendering/` | Holds the scene presenter, scene-object renderer pairings, CPU drawing data, and the OpenGL backend. |
 | `standard/` | Stock action registration, popup dialogs, Scene and Data tabs, and standard placement. |
-| `docs/examples/masonry_viewer.py` | App-owned wall inventory and elevation action in an app-owned layout. |
 
 ## How an extension works
 
@@ -34,9 +33,11 @@ An extension implements `register(registry)`. Actions and panels have namespaced
 
 A mounted action can declare a viewport shortcut. Qt displays the shortcut beside the menu label and activates it while the viewport has keyboard focus.
 
-Features and placement can be separate extensions. The masonry example registers its elevation action and inventory panel in `MasonryExtension` and arranges them in `MasonryUI`. Viewer resolves IDs after all registrations and checks the layout before building the Qt window. Closing a window releases its GPU resources.
+**Help → All Actions** reads the active Viewer's registry and layout, so the list includes extension actions registered alongside the stock UI and shows their current availability. It invokes the chosen action through `viewer.run_action(id)`.
 
-Layouts can reuse the stock `scene_panel()` and `register_view_actions()` independently of `DefaultViewerUI`. The masonry example registers the stock navigation actions and places just Fit Scene. Custom layouts can also register the stock file, selection, object editing, settings, and sidebar actions independently. Sidebar actions are enabled according to the panels supplied by the layout. Plugins are explicit Python objects supplied at setup time. This keeps the set of contributions and the window composition together at the application entry point.
+Features and placement can be separate extensions. Viewer resolves IDs after all registrations and checks the layout before building the Qt window. Closing a window releases its GPU resources.
+
+Layouts can reuse the stock `scene_panel()` and `register_view_actions()` independently of `DefaultViewerUI`. Custom layouts can also register the stock file, selection, object editing, settings, and sidebar actions independently. Sidebar actions are enabled according to the panels supplied by the layout. UI extensions are explicit Python objects supplied at setup time. This keeps the set of contributions and the window composition together at the application entry point.
 
 ## Document edits and presentation
 
@@ -52,7 +53,7 @@ The Scene panel presents the Core hierarchy, keyed by scene-object GUID. A group
 
 The document supplies a GUID-indexed item store to the Core Scene. `SceneDocument.item_store` exposes placed and unplaced data. Removing an occurrence leaves the data in the document. Undoing an insertion also restores the inventory of items introduced by that edit. A standalone Core Scene manages its own bindings. Tree rows and selection use scene-object GUIDs so shared items appear under the correct parents with their own settings.
 
-The stock sidebar's Data tab reads `SceneDocument.item_store` and lists each item once by GUID. It uses the same type icons as the Scene tree. The Viewer tracks selected data GUIDs for Data export and uses them to highlight bound scene objects. A vertical splitter separates the inventory from the read-only metadata and counts for the selected items. Data menu creation and import use an undoable inventory edit that reuses the current viewport drawing. **Scene → Add Object** and **Add to Scene** create scene objects bound to existing store entries.
+The stock sidebar's Data tab reads `SceneDocument.item_store` and lists each item once by GUID. It uses the same type icons as the Scene tree. The Viewer tracks selected data GUIDs for Data export and uses them to highlight bound scene objects. A vertical splitter separates the inventory from the read-only metadata and counts for the selected items. Data menu creation and import use an undoable inventory edit that reuses the current viewport drawing. **Scene → Add Object** and **Data → Add to Scene** create scene objects bound to existing store entries. The Data tab's placement button calls the same operation as **Data → Add to Scene**.
 
 ## Core Scene and visualization contexts
 
@@ -125,7 +126,7 @@ An `Action` can carry an SVG resource. Menus show it beside the label, and the t
 
 The Viewer owns an ordered selection of transient scene-object GUIDs. The Scene tree and viewport observe that shared state. Selecting a group highlights its drawable descendants while the group remains the selected object for editing. Viewport picking compares ray hits on faces with screen-space hits on edges and vertices and resolves the closest owner's GUID. Selection changes a draw pass tint without rewriting scene data or re-uploading geometry. Selection queries use scene occurrences and update this same selection.
 
-The OpenGL renderer draws markers after ordinary scene geometry. Indexed surface renderers retain source vertex keys for faces and strokes. Their marker overlay extends only across visible faces and edges incident to the marked vertex, and the depth buffer lets unrelated geometry in the same occurrence occlude it. Other attached markers can cover pixels where their own occurrence's faces or strokes are frontmost.
+The OpenGL renderer draws markers after ordinary scene geometry. The drawing batch supplies a shared footprint for rendering and picking. Point and point-cloud objects use round markers, and vertices use square markers. Indexed surface renderers retain source vertex keys for faces and strokes. Their marker overlay extends only across visible faces and edges incident to the marked vertex, and the depth buffer lets unrelated geometry in the same occurrence occlude it. Other attached markers can cover pixels where their own occurrence's faces or strokes are frontmost.
 
 The stock Analysis menu measures geometry without editing the document. `SceneDrawing.snap_query()` indexes projected markers, source vertices, and the face bounds from the current camera. Hovering and clicking reuse that projection, test nearby grid intersections, and compare candidate depth against nearby faces. Dense drawings prepare the index on a worker thread. After the second click, the viewport stops snap queries and projects the two world-space endpoints and the distance label as the view changes. Escape, switching off Measure Distance, or replacing the document clears the measurement. Area and volume use the selected occurrence's bound Core item and world transformation, independently of display filters. Area uses Core's geometry operations where available and reports an estimate when it samples a curved surface.
 
@@ -135,9 +136,13 @@ The stock View and Edit menus use dividers between groups of actions. View inclu
 
 Rendering mode is viewport state. Shaded and Flat Color use the same face data with different lighting. Ghosted blends faces, strokes, and markers at 50% opacity in camera depth order, using each primitive's center. The grid and axes are drawn before the translucent scene. In Wireframe, the presenter uses the same source-edge batches for display and picking. The stock mesh renderer supplies original face edges. Extension renderers can supply an outline factory for their source geometry, or supply line batches directly.
 
+The cutting plane list is transient presentation state on the `ScenePresenter`. `SceneRenderer` cuts the enabled world-space drawing channels after each registered renderer prepares its occurrence. Clip planes successively trim the geometry and cut outlines. Section planes intersect the resulting surfaces. Section lines keep the source occurrence ID, so display, picking, and measurement snapping use the same `SceneDrawing` in each render mode. Scene edits rebuild the preview, and replacing the document clears the list. The Cutting Planes menu and sidebar share the selected plane and its settings draft. Applying edits updates the list through `Viewer.set_cutting_planes()`. A custom layout can mount the dialog through `register_cut_plane_actions()` or use the same Viewer operations directly.
+
+Plane exports request an independent drawing for the selected cut from the presenter, using the current visibility and isolation. The section SVG writer projects the outline batches into plane coordinates. Clip image export uses the plane-aligned projection and the desktop OpenGL renderer with an offscreen framebuffer and its own context. Export leaves the interactive camera and cut list available for inspection.
+
 ## Baseline and review point
 
-Use the bare Viewer, then compare the standard and masonry windows. Check that the extension API reads clearly, that the three layouts share the same viewport behavior, and that the files are easy to find from their responsibilities.
+Use the bare Viewer, then compare the standard window and the [inspection Viewer](../customisation/window-layouts.md#run-the-inspection-viewer). The three layouts share the same viewport behavior.
 
 The prototype draws bound Core meshes, point markers, line segments, analytic conics, polylines, and polygons. It establishes the setup-time extension API and a complete path from generated settings through rendering, undo, and save/reopen. Saved revision history and masonry calculations can each get their own small implementation once this structure has been reviewed. Keep decisions that change a boundary in this document alongside the code.
 

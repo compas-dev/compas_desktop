@@ -16,7 +16,20 @@ Text, arrows, and permanent dimensions default to magenta <span class="color-swa
 
 Click a channel swatch to set an explicit color. Click **Auto** to inherit from the base color again. On indexed geometry, per-component colors take priority over the channel color and survive both edits.
 
-New meshes show faces, two-pixel edges, and five-pixel vertex markers by default. You can toggle each channel independently. Saved colors, sizes, and visibility are read from existing scenes.
+New meshes show faces, two-pixel edges, and five-pixel square vertex markers by default. You can toggle each channel independently. Saved colors, sizes, and visibility are read from existing scenes.
+
+## Mesh colormaps
+
+Select a mesh and choose **Color Map…** under **Object Settings → Color**, or **Scene → Color Mesh by Vertex Data…**. Choose a numeric vertex attribute and a palette. The data range uses the lowest and highest finite values, with the midpoint color for constant data. Set fixed bounds to compare separate meshes on the same scale. Values outside those bounds use the nearest end color, and missing or non-finite values use the default vertex color.
+
+The Viewer interpolates these colors across visible faces and uses them for visible vertex markers. Clear the selection to see the colors without the selection tint. **Flat Color** displays the palette without shading. Apply creates one undoable edit. Saving the scene stores the resulting colors on the mesh occurrence. Apply the map again when the source values change.
+
+From Python, pass the attribute name or a callable that receives a COMPAS mesh vertex key. A callable can return `None` for a vertex with no value. Supply a COMPAS `ColorMap` to use a custom palette.
+
+```pycon
+>>> viewer.color_mesh_vertices(occurrence, "temperature", colormap="plasma", value_range=(20, 80))  # doctest: +SKIP
+>>> viewer.color_mesh_vertices(occurrence, lambda key: occurrence.mesh.vertex_coordinates(key)[2])  # doctest: +SKIP
+```
 
 ## Theme colors
 
@@ -46,12 +59,20 @@ Choose **View → Theme…** to switch between **Light**, **Dark**, and **System
 | --- | --- | --- |
 | Window and toolbar | <span class="color-swatch" style="background-color: #F1F3F5" aria-hidden="true"></span> `#F1F3F5` | <span class="color-swatch" style="background-color: #212832" aria-hidden="true"></span> `#212832` |
 | Panel background | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #171D25" aria-hidden="true"></span> `#171D25` |
-| Scene and Annotations trees | <span class="color-swatch" style="background-color: #F7F8FA" aria-hidden="true"></span> `#F7F8FA` | <span class="color-swatch" style="background-color: #171D25" aria-hidden="true"></span> `#171D25` |
-| Scene and Annotations settings | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #202731" aria-hidden="true"></span> `#202731` |
+| Tree rows | <span class="color-swatch" style="background-color: #F7F8FA" aria-hidden="true"></span> `#F7F8FA` | <span class="color-swatch" style="background-color: #171D25" aria-hidden="true"></span> `#171D25` |
+| Table and tree headers | <span class="color-swatch" style="background-color: #E7EDF4" aria-hidden="true"></span> `#E7EDF4` | <span class="color-swatch" style="background-color: #26313E" aria-hidden="true"></span> `#26313E` |
+| Settings canvas | <span class="color-swatch" style="background-color: #EEF2F7" aria-hidden="true"></span> `#EEF2F7` | <span class="color-swatch" style="background-color: #202731" aria-hidden="true"></span> `#202731` |
+| Settings groups | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #2A343F" aria-hidden="true"></span> `#2A343F` |
+| Editable text and numbers | <span class="color-swatch" style="background-color: #F1F3F5" aria-hidden="true"></span> `#F1F3F5` | <span class="color-swatch" style="background-color: #212832" aria-hidden="true"></span> `#212832` |
+| Sidebar buttons | <span class="color-swatch" style="background-color: #DFE7F0" aria-hidden="true"></span> `#DFE7F0` | <span class="color-swatch" style="background-color: #334154" aria-hidden="true"></span> `#334154` |
 | Sidebar divider | <span class="color-swatch" style="background-color: #8792A1" aria-hidden="true"></span> `#8792A1` | <span class="color-swatch" style="background-color: #718199" aria-hidden="true"></span> `#718199` |
 | Text | <span class="color-swatch" style="background-color: #242B35" aria-hidden="true"></span> `#242B35` | <span class="color-swatch" style="background-color: #E0E6F0" aria-hidden="true"></span> `#E0E6F0` |
 | Accent and selected rows | <span class="color-swatch" style="background-color: #245DC1" aria-hidden="true"></span> `#245DC1` | <span class="color-swatch" style="background-color: #8AB4FF" aria-hidden="true"></span> `#8AB4FF` |
 | Text on the accent | <span class="color-swatch" style="background-color: #FFFFFF" aria-hidden="true"></span> `#FFFFFF` | <span class="color-swatch" style="background-color: #172132" aria-hidden="true"></span> `#172132` |
+
+Sidebar splitter handles and the dock divider use a shared seven-pixel thickness. They use the sidebar divider color at rest and the accent color on hover.
+
+Group disclosure arrows in the Scene and Annotations trees use the same foreground colors as their row labels, including on selected rows.
 
 ### Viewport
 
@@ -64,13 +85,15 @@ Choose **View → Theme…** to switch between **Light**, **Dark**, and **System
 | Selection highlight | <span class="color-swatch" style="background-color: #FFFF00" aria-hidden="true"></span> `#FFFF00` | <span class="color-swatch" style="background-color: #FFFF00" aria-hidden="true"></span> `#FFFF00` |
 | Temporary measurements and snap indicators | <span class="color-swatch" style="background-color: #2166C1" aria-hidden="true"></span> `#2166C1` | <span class="color-swatch" style="background-color: #77B5FF" aria-hidden="true"></span> `#77B5FF` |
 
-Use **View → Viewport Colors…** to override the background, grid, axes, or selection highlight. **Use Theme** restores the selected theme's value for that role.
+Use **View → Viewport Colors…** to override the background, grid, axes, or selection highlight. **Use Theme** restores the selected theme's value for that role. See [Appearance and Viewport](../customisation/appearance.md) to set these from Python.
 
 ## Points and planar geometry
 
-Select **Survey point** in the bundled example to edit the marker's **Point size**, **Base color**, and **Visible** settings. Point size is measured in logical pixels.
+Select **Survey point** in the bundled example to edit the marker's **Point size**, **Base color**, and **Visible** settings. Standalone points and point clouds use round markers. Point size is the diameter in logical pixels.
 
 Select **Survey line** to edit **Stroke width**, **Stroke color**, **Base color**, and **Visible**. A one-pixel stroke can be picked by clicking within four logical pixels of its centerline.
+
+Stroke edges and round point marker outlines are antialiased at the framebuffer's pixel scale. The stroke width and point size still set the nominal size used for drawing and picking.
 
 Select **Survey circle** or **Survey ellipse** to edit the stroke and center marker independently. The stroke uses **Stroke color** and **Stroke width**. The optional center marker starts hidden and uses **Center color** and **Center size**.
 
@@ -92,7 +115,7 @@ Open **Parametric surfaces** to try a planar patch and a smoothly lit cylindrica
 
 Run `docs/examples/shapes.py` to try a box, cylinder, cone, sphere, capsule, and torus. The curved portions use smooth lighting and the planar faces and caps stay flat. **Show edges** shows box creases, cap rims, and one seam per periodic direction, with the same strokes used for Wireframe. Boxes have an independent **Show vertices** toggle, with **Vertex size** and **Vertex color** for the corner markers. Saved scenes retain the analytic solids. Add `shape.to_polygonal_surface()` to the scene to work with its sampled faces and edges.
 
-With COMPAS OCC installed, run `docs/examples/breps.py` to try a capped cylinder and a trimmed face with a hole. **Show edges** draws outer and inner trims, shared edges, and seams. **Show vertices** marks the topological vertices. Both overlays are off by default, and picking either selects the BRep. Wireframe outlines a visible fill with the topological edges. Save uses the model units declared by the BRep. The example configures the OCC reader for **Open Document**. From a terminal, use `python -m compas_desktop --brep-backend occ scene.compasscene` to reopen the same archive.
+Run `docs/examples/breps.py` to try a capped cylinder and a trimmed face with a hole. **Show edges** draws outer and inner trims, shared edges, and seams. **Show vertices** marks the topological vertices. Both overlays are off by default, and picking either selects the BRep. Wireframe outlines a visible fill with the topological edges. Save uses the model units declared by the BRep. **Open Document** uses the installed Open CASCADE reader automatically. From a terminal, use `python -m compas_desktop scene.compasscene` to reopen the same archive.
 
 ## Graphs and volumetric meshes
 

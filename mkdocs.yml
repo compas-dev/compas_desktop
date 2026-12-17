@@ -110,13 +110,18 @@ nav:
       - Working with Annotations: examples/working-with-annotations.md
       - Documents: examples/documents.md
       - Exports: examples/exports.md
-      - Custom UI: examples/custom-layout.md
       - Geometry Examples:
           - Mixed Geometry: examples/mixed-geometry.md
           - Analytic Solids: examples/analytic-solids.md
           - Boundary Representations: examples/boundary-representations.md
           - Graphs: examples/graphs.md
           - Volumetric Meshes: examples/volumetric-meshes.md
+  - Customisation:
+      - Overview: customisation/index.md
+      - Window Layouts: customisation/window-layouts.md
+      - Actions: customisation/actions.md
+      - Sidebar Panels: customisation/sidebar-panels.md
+      - Appearance and Viewport: customisation/appearance.md
   - Reference:
       - Overview: reference/index.md
       - compas_desktop: reference/compas_desktop.md

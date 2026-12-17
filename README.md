@@ -15,7 +15,7 @@ See [Installation](docs/getting-started/installation.md), [First Steps](docs/get
 
 ## Documentation
 
-Read the [user guide and API reference](docs/index.md) or open the [architecture guide](docs/background/architecture.md) and [diagrams](docs/background/viewer-diagrams.md).
+Read the [user guide and API reference](docs/index.md), the [Customisation guide](docs/customisation/index.md), or the [architecture guide](docs/background/architecture.md) and [diagrams](docs/background/viewer-diagrams.md).
 
 ```sh
 uv sync --locked --group docs
