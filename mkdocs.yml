@@ -17,6 +17,8 @@ validation:
 
 theme:
   name: material
+  logo: assets/images/compas_icon_white.svg
+  favicon: assets/images/favicon.png
   palette:
     - media: "(prefers-color-scheme)"
       toggle:
