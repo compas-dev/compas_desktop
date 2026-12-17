@@ -22,6 +22,7 @@ from compas.geometry import Cylinder
 from compas.geometry import CylindricalSurface
 from compas.geometry import Ellipse
 from compas.geometry import Frame
+from compas.geometry import GaussianSplats
 from compas.geometry import Hyperbola
 from compas.geometry import Line
 from compas.geometry import LineCurve
@@ -104,6 +105,35 @@ def test_mesh_conversion_keeps_occurrence_placement_and_visibility():
     assert vertices.shape == (72, 6)
     np.testing.assert_allclose(vertices[:36, :3] + [2, 0, 0], vertices[36:, :3])
     assert mesh.number_of_faces() == 12
+
+
+def test_gaussian_drawing_projects_rotated_axes_and_clips_splat_centers():
+    half_turn = np.sqrt(0.5)
+    splats = GaussianSplats(
+        [[0, 0, 0], [-0.4, 0, 0]],
+        [[0.15, 0.03, 0.05]] * 2,
+        [[half_turn, 0, 0, half_turn]] * 2,
+        [0.8, 0.8],
+        [[[1, 0, 0]]] * 2,
+    )
+    scene = Scene()
+    matrix = np.eye(4, dtype=np.float32)
+    placement = Translation.from_vector([0.2, 0, 0]) * Scale.from_factors([2, 1, 1])
+    occurrence = scene.add(splats, transformation=placement)
+    renderer = SceneRenderer()
+    drawing = renderer.draw(scene)
+    np.testing.assert_allclose(drawing.positions(), [[-0.78, -0.45, -0.15], [0.38, 0.45, 0.15]], atol=1e-6)
+    assert drawing.pick(matrix, 60, 31, 100, 100) == occurrence.guid
+    assert drawing.pick(matrix, 67, 50, 100, 100) == occurrence.guid
+    assert drawing.pick(matrix, 74, 50, 100, 100) is None
+    assert drawing.pick_window(matrix, (66, 31), (54, 34), 100, 100) == (occurrence.guid,)
+
+    plane = Plane([0, 0, 0], [1, 0, 0])
+    clipped = renderer.draw(scene, cut=(plane, CutMode.CLIP))
+    assert clipped.pick(matrix, 60, 50, 100, 100) is None
+    assert clipped.pick(matrix, 20, 50, 100, 100) == occurrence.guid
+    assert not renderer.draw(scene, cut=(plane, CutMode.SECTION)).splats
+    assert scene.object(occurrence.guid).item is splats
 
 
 def test_plane_cut_shares_world_space_geometry_between_display_pick_and_snap():

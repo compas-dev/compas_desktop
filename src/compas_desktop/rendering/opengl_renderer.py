@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from ctypes import c_void_p
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import numpy as np
@@ -16,10 +17,14 @@ from ..theme import RGB
 from .arrowheads import ARROW_END_ON_LIMIT
 from .arrowheads import ProjectedArrowhead
 from .arrowheads import arrowhead_size
+from .gaussian_pass import GaussianPass
 from .mesh_marker_overlay import MeshMarkerOverlay
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import FaceVertexKeys
 from .scene_drawing import Primitive
+
+if TYPE_CHECKING:
+    from .gaussian_drawing import GaussianDrawing
 
 
 class OpenGLRenderer:
@@ -79,6 +84,7 @@ class OpenGLRenderer:
         self._overlay_buffer = int(GL.glGenBuffers(1))
         self._indices = int(GL.glGenBuffers(1))
         self._mesh_markers = MeshMarkerOverlay()
+        self._gaussians: GaussianPass | None = None
         self._count = 0
         self._guide_count = 0
         self._guide_start = 0
@@ -117,6 +123,7 @@ class OpenGLRenderer:
         ranges: Mapping[UUID, range] | None = None,
         normals: NDArray[np.float32] | None = None,
         face_vertex_keys: Mapping[UUID, FaceVertexKeys] | None = None,
+        splats: tuple["GaussianDrawing", ...] = (),
     ) -> None:
         """Replace scene and guide buffers and their indexed marker incidence.
 
@@ -134,6 +141,8 @@ class OpenGLRenderer:
             Optional world-space normals aligned with the scene triangle rows.
         face_vertex_keys
             The source polygon vertex keys for triangles with indexed vertex markers.
+        splats
+            The world-space Gaussian drawing batches.
 
         Examples
         --------
@@ -163,6 +172,10 @@ class OpenGLRenderer:
                 self._regular_batches.append(index)
         self._regular_batches.sort(key=lambda index: (components[index].primitive is not Primitive.TRIANGLES, components[index].primitive is Primitive.POINTS))
         self._mesh_markers.upload(components, self._component_starts, self._ranges, face_vertex_keys or {})
+        if splats and self._gaussians is None:
+            self._gaussians = GaussianPass()
+        if self._gaussians is not None:
+            self._gaussians.upload(splats)
         self._primitives = None
         rows = [vertices, *(batch.rows for batch in components)]
         if guides is not None:
@@ -273,6 +286,11 @@ class OpenGLRenderer:
                 self._draw_guides()
             if self._marker_batches:
                 self._draw_marker_overlays(transform, (width, height), selected, selection_color, pixel_ratio, opacity)
+            if self._gaussians is not None:
+                if opacity >= 1.0 and self._multisampled:
+                    GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_COVERAGE)
+                    GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_ONE)
+                self._gaussians.draw(matrix, (width, height), selected=selected, selection_color=selection_color, pixel_ratio=pixel_ratio, opacity=opacity)
             if arrowheads:
                 scale = np.array([2 * pixel_ratio / width, -2 * pixel_ratio / height])
                 self._draw_arrowheads(arrowheads, scale, selected, selection_color, opacity)
@@ -646,7 +664,7 @@ class OpenGLRenderer:
             GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, 0)
 
     def close(self) -> None:
-        """Release the scene and marker-overlay resources in their current context.
+        """Release the scene, Gaussian, and marker resources in their current context.
 
         Examples
         --------
@@ -656,6 +674,8 @@ class OpenGLRenderer:
 
         """
         self._mesh_markers.close()
+        if self._gaussians is not None:
+            self._gaussians.close()
         GL.glDeleteBuffers(4, [self._buffer, self._indices, self._overlay_buffer, self._normal_buffer])
         GL.glDeleteVertexArrays(2, [self._array, self._overlay_array])
         GL.glDeleteProgram(self._program)

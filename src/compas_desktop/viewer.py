@@ -894,12 +894,12 @@ class Viewer:
         return self.editor.execute(InsertData(tuple(items)))
 
     def import_data(self, path: Path) -> bool:
-        """Load COMPAS JSON into the document inventory as one undoable edit.
+        """Load COMPAS JSON or Gaussian splats into the inventory as one edit.
 
         Parameters
         ----------
         path
-            A file with one COMPAS data item or a list of items.
+            A COMPAS JSON file or a Gaussian splat PLY or SPZ file.
 
         Returns
         -------
@@ -959,7 +959,7 @@ class Viewer:
 
         """
         try:
-            return self._scene_renderer.supports(get_sceneobject_cls(item))
+            return self._scene_renderer.supports(get_sceneobject_cls(item), item=item)
         except SceneObjectNotRegisteredError:
             return False
 

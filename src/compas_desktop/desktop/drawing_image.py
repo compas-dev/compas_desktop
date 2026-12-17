@@ -95,6 +95,7 @@ def render_drawing_image(
                     ranges=drawing.ranges,
                     normals=drawing.normals,
                     face_vertex_keys=drawing.face_vertex_keys,
+                    splats=drawing.splats,
                 )
                 renderer.draw(
                     matrix,

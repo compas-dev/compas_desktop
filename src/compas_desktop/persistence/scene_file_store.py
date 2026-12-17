@@ -16,6 +16,7 @@ from compas.data import Data
 from compas.data import DecoderError
 from compas.data import json_dumps
 from compas.data import json_loads
+from compas.geometry import GaussianSplats
 from compas.geometry import brep_json_context
 from compas.scene import Scene
 
@@ -110,12 +111,12 @@ class SceneFileStore:
         return document
 
     def load_data(self, path: Path) -> list[Data]:
-        """Read a standalone COMPAS JSON item or list using the configured BRep codec.
+        """Read COMPAS JSON data or a Gaussian splat PLY or SPZ file.
 
         Parameters
         ----------
         path
-            The COMPAS JSON file to read.
+            The JSON, Gaussian splat PLY, or SPZ file to read.
 
         Returns
         -------
@@ -134,6 +135,11 @@ class SceneFileStore:
         (1.0, 2.0, 3.0)
 
         """
+        read_splats = {".ply": GaussianSplats.from_ply, ".spz": GaussianSplats.from_spz}.get(path.suffix.lower())
+        if read_splats is not None:
+            splats = read_splats(path)
+            splats.name = path.stem
+            return [splats]
         items = self._decode_data(path.read_text(encoding="utf-8"))
         if isinstance(items, Data):
             return [items]

@@ -51,40 +51,45 @@ def _scene_draw[T: SceneObject](draw: Callable[[T], ObjectDrawing]) -> Callable[
     return handler
 
 
-def _draw_legacy_brep(scene: Scene | None, target: GeometryObject, runtime: object) -> list[ObjectDrawing]:
-    """Draw a BRep stored in an older generic GeometryObject.
+def _draw_generic_geometry(scene: Scene | None, target: GeometryObject, runtime: object) -> list[ObjectDrawing]:
+    """Draw supported items paired with Core's generic geometry occurrence.
 
     Parameters
     ----------
     scene
         Owning scene, when attached.
     target
-        A generic occurrence with a BRep binding.
+        A generic occurrence with a Gaussian splat or legacy BRep binding.
     runtime
         Optional Desktop runtime.
 
     Returns
     -------
     list[ObjectDrawing]
-        The prepared BRep drawing.
+        The prepared drawing.
 
     Examples
     --------
     >>> from compas.geometry import Point
     >>> from compas.scene import GeometryObject
-    >>> _draw_legacy_brep(None, GeometryObject(Point(0, 0, 0), name="Marker"), None)
+    >>> _draw_generic_geometry(None, GeometryObject(Point(0, 0, 0), name="Marker"), None)
     Traceback (most recent call last):
         ...
     TypeError: No renderer for GeometryObject 'Marker'.
 
     """
     from compas.geometry import Brep
+    from compas.geometry import GaussianSplats
     from compas.scene import GeometryObject
 
     from .rendering.brep_renderer import draw_brep
+    from .rendering.gaussian_renderer import draw_gaussian_splats
 
-    if type(target) is GeometryObject and isinstance(target.item, Brep):
-        return [draw_brep(target)]
+    if type(target) is GeometryObject:
+        if isinstance(target.item, GaussianSplats):
+            return [draw_gaussian_splats(target, target.item)]
+        if isinstance(target.item, Brep):
+            return [draw_brep(target)]
     raise TypeError(f"No renderer for {type(target).__name__} {target.name!r}.")
 
 
@@ -227,7 +232,7 @@ def register_scene_operations() -> None:
     register_draw(FrameObject, draw_frame)
     register_draw(PlaneObject, draw_plane)
     register_draw(VectorObject, draw_vector)
-    register_scene_operation(DESKTOP_CONTEXT, GeometryObject, "draw", _draw_legacy_brep)
+    register_scene_operation(DESKTOP_CONTEXT, GeometryObject, "draw", _draw_generic_geometry)
     register_scene_operation(DESKTOP_CONTEXT, GeometryObject, "clear", _clear_cpu_drawing)
     register_scene_operation(DESKTOP_CONTEXT, Group, "draw", _draw_group)
     register_scene_operation(DESKTOP_CONTEXT, Group, "clear", _clear_cpu_drawing)

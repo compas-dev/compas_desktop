@@ -722,6 +722,7 @@ class Viewport(QOpenGLWidget):
                 ranges=self._drawing.ranges,
                 normals=self._drawing.normals,
                 face_vertex_keys=self._drawing.face_vertex_keys,
+                splats=self._drawing.splats,
             )
             self._upload_pending = False
         ratio = self.devicePixelRatioF()

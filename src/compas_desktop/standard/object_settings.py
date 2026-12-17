@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
 
+from compas.geometry import GaussianSplats
 from compas.scene import SceneObject
 
 from ..editor import SetObjectAttribute
@@ -89,7 +90,7 @@ class ObjectSettings(QWidget):
 
     @Slot()
     def refresh(self) -> None:
-        """Resolve common Core field types and refresh the mesh colormap control.
+        """Resolve common display fields and refresh the mesh colormap control.
 
         Examples
         --------
@@ -101,11 +102,13 @@ class ObjectSettings(QWidget):
             self._show_error("")
         self._selected = objects
         editable = [obj.editable_attributes() for obj in objects]
+        has_splats = any(isinstance(obj.item, GaussianSplats) for obj in objects)
+        excluded = {"transformation", "color"} if has_splats else {"transformation"}
         state_types = [{field.attribute: field.value_type for fields in obj.scene_state_fields().values() for field in fields} for obj in objects]
         schema: dict[str, FieldKind] = {}
         values: dict[str, list[object]] = {}
         for name in editable[0] if editable else ():
-            if name != "transformation" and all(name in attributes for attributes in editable):
+            if name not in excluded and all(name in attributes for attributes in editable):
                 values[name] = [getattr(obj, name) for obj in objects]
                 kinds: set[FieldKind] = {field_kind(value, fields.get(name, object)) for value, fields in zip(values[name], state_types)}
                 schema[name] = kinds.pop() if len(kinds) == 1 else "readonly"
@@ -119,7 +122,7 @@ class ObjectSettings(QWidget):
         self._empty.setVisible(not objects)
         show_colormap = selected_mesh(self._viewer) is not None
         self._colormap.setVisible(show_colormap)
-        self._info.setText(", ".join(dict.fromkeys(type(obj).__name__ for obj in objects)))
+        self._info.setText(", ".join(dict.fromkeys("GaussianSplats" if isinstance(obj.item, GaussianSplats) else type(obj).__name__ for obj in objects)))
         for title, (group, form) in self._groups.items():
             hidden_rows = int(title == "Color" and not show_colormap)
             group.setVisible(bool(objects) and form.rowCount() > hidden_rows)

@@ -5,6 +5,9 @@ from uuid import UUID
 
 import numpy as np
 
+from compas.geometry import Brep
+from compas.geometry import GaussianSplats
+from compas.scene import GeometryObject
 from compas.scene import Group
 from compas.scene import Scene
 from compas.scene import SceneObject
@@ -13,12 +16,13 @@ from compas.scene import get_scene_operation
 
 from ..config import CuttingPlane
 from ..plugins import DESKTOP_CONTEXT
-from ..plugins import _draw_legacy_brep
+from ..plugins import _draw_generic_geometry
 from .plane_cut import cut_object_drawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import SceneDrawing
 
 if TYPE_CHECKING:
+    from compas.data import Data
     from compas.geometry import Plane
 
     from ..config import CutMode
@@ -37,13 +41,15 @@ class SceneRenderer:
 
     """
 
-    def supports(self, scene_object_type: type[SceneObject]) -> bool:
+    def supports(self, scene_object_type: type[SceneObject], *, item: "Data | None" = None) -> bool:
         """Return whether a Core scene-object type has a drawing implementation.
 
         Parameters
         ----------
         scene_object_type
             The scene-object class to check, including any registered base classes.
+        item
+            The bound item for types sharing the generic geometry handler.
 
         Returns
         -------
@@ -61,7 +67,9 @@ class SceneRenderer:
             handler = get_scene_operation(DESKTOP_CONTEXT, scene_object_type, "draw")
         except SceneOperationNotRegisteredError:
             return False
-        return handler is not _draw_legacy_brep
+        if handler is _draw_generic_geometry:
+            return scene_object_type is GeometryObject and isinstance(item, (GaussianSplats, Brep))
+        return True
 
     def draw(
         self,
@@ -109,6 +117,7 @@ class SceneRenderer:
         normal_batches = []
         ranges = {}
         components = []
+        splats = []
         snap_points = []
         face_vertex_keys = {}
         anchors = []
@@ -125,6 +134,7 @@ class SceneRenderer:
             rows = drawing.faces
             channels = drawing.wireframe() if wireframe else drawing.components
             components.extend(channels)
+            splats.extend(drawing.splats)
             if channels or (len(rows) and not wireframe):
                 snap_points.extend(drawing.snap_points)
                 if drawing.anchors is not None and len(drawing.anchors.positions):
@@ -147,7 +157,7 @@ class SceneRenderer:
             normals = np.zeros((len(vertices), 3), dtype=np.float32)
             for span, batch in normal_batches:
                 normals[span.start : span.stop] = batch
-        return SceneDrawing(vertices, ranges, tuple(components), normals, tuple(snap_points), face_vertex_keys, tuple(anchors), tuple(anchor_lines))
+        return SceneDrawing(vertices, ranges, tuple(components), normals, tuple(snap_points), face_vertex_keys, tuple(anchors), tuple(anchor_lines), tuple(splats))
 
     def draw_object(self, obj: SceneObject) -> ObjectDrawing:
         """Prepare and validate the drawing for one scene occurrence.

@@ -19,6 +19,7 @@ from .window_picking import WindowPicker
 
 if TYPE_CHECKING:
     from ..config import GridSettings
+    from .gaussian_drawing import GaussianDrawing
     from .snap_query import AnchorLine
     from .snap_query import AnchorPoints
 
@@ -205,6 +206,8 @@ class ObjectDrawing:
         Displayed points with semantic identities for associative dimensions.
     anchor_line
         The displayed segment of a source line, if applicable.
+    splats
+        The occurrence's world-space Gaussian kernels.
 
     Examples
     --------
@@ -225,6 +228,7 @@ class ObjectDrawing:
     face_vertex_keys: FaceVertexKeys = ()
     anchors: "AnchorPoints | None" = None
     anchor_line: "AnchorLine | None" = None
+    splats: tuple["GaussianDrawing", ...] = ()
 
     def wireframe(self) -> tuple[ComponentDrawing, ...]:
         """Combine native drawing channels with the supplied source edges.
@@ -271,6 +275,8 @@ class SceneDrawing:
         Displayed point batches with stable identities.
     anchor_lines
         Displayed source lines and their parameter ranges.
+    splats
+        The scene's visible Gaussian drawing batches.
 
     Examples
     --------
@@ -288,15 +294,16 @@ class SceneDrawing:
     face_vertex_keys: Mapping[UUID, FaceVertexKeys] = field(default_factory=dict)
     anchors: tuple["AnchorPoints", ...] = ()
     anchor_lines: tuple["AnchorLine", ...] = ()
+    splats: tuple["GaussianDrawing", ...] = ()
 
     @property
     def object_guids(self) -> frozenset[UUID]:
-        """Return the scene objects with drawn faces, edges, or vertices.
+        """Return the scene objects with visible drawing batches.
 
         Returns
         -------
         frozenset[UUID]
-            Return the scene objects with drawn faces, edges, or vertices.
+            The identifiers of the objects that contribute drawing batches.
 
         Examples
         --------
@@ -308,7 +315,7 @@ class SceneDrawing:
         True
 
         """
-        return frozenset(self.ranges).union(batch.guid for batch in self.components)
+        return frozenset(self.ranges).union(batch.guid for batch in chain(self.components, self.splats))
 
     def positions(self, guids: frozenset[UUID] | None = None) -> VertexRows:
         """Return the positions used to fit and clip the enabled drawing channels.
@@ -335,6 +342,7 @@ class SceneDrawing:
         """
         positions = [self.vertices[:, :3]] if guids is None else [self.vertices[span.start : span.stop, :3] for guid, span in self.ranges.items() if guid in guids]
         positions.extend(batch.rows[:, :3] for batch in self.components if guids is None or batch.guid in guids)
+        positions.extend(batch.bounds() for batch in self.splats if guids is None or batch.guid in guids)
         return np.concatenate(positions) if positions else self.vertices[:0, :3]
 
     def pick(self, matrix: NDArray[np.float32], x: float, y: float, width: int, height: int) -> UUID | None:
@@ -388,6 +396,10 @@ class SceneDrawing:
                 priority = candidate_priority
             if line_distance <= _LINE_PICK_RADIUS and line_distance < nearby_distance:
                 nearby_guid, nearby_distance = component.guid, line_distance
+        for batch in self.splats:
+            candidate = batch.pick_depth(matrix, screen, (width, height))
+            if candidate < depth:
+                guid, depth = batch.guid, candidate
         return nearby_guid if guid is None else guid
 
     def snap_point(self, matrix: VertexRows, position: tuple[float, float], viewport: tuple[int, int], grid: "GridSettings") -> tuple[float, float, float] | None:
@@ -526,6 +538,10 @@ class SceneDrawing:
                 matches.setdefault(guid, []).append(match)
         for head in self.arrowheads(matrix, (width, height)):
             matches.setdefault(head.guid, []).append(picker.matches_polygon(head.polygon))
+        for batch in self.splats:
+            match = batch.matches_window(matrix, (width, height), lower, upper, crossing=picker.crossing)
+            if match is not None:
+                matches.setdefault(batch.guid, []).append(match)
         accepts = any if picker.crossing else all
         return tuple(guid for guid, batches in matches.items() if accepts(batches))
 

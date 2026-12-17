@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 
 _DATA_FILTER = "COMPAS Data JSON (*.json)"
+_IMPORT_FILTER = f"{_DATA_FILTER};;Gaussian Splats (*.ply *.spz)"
 
 
 def register_data_actions(registry: ExtensionRegistry) -> Menu:
@@ -113,7 +114,7 @@ def _export_data(viewer: "Viewer", *, selected: bool) -> None:
 
 
 def _import_data(viewer: "Viewer") -> None:
-    """Import COMPAS JSON data without creating scene occurrences.
+    """Import COMPAS JSON data or splats into the document inventory.
 
     Parameters
     ----------
@@ -125,12 +126,12 @@ def _import_data(viewer: "Viewer") -> None:
     >>> viewer.run_action("viewer.import_data")  # doctest: +SKIP
 
     """
-    filename, _ = QFileDialog.getOpenFileName(viewer.window, "Import Data", filter=_DATA_FILTER)
+    filename, _ = QFileDialog.getOpenFileName(viewer.window, "Import Data", filter=_IMPORT_FILTER)
     if not filename:
         return
     try:
         viewer.import_data(Path(filename))
-    except (OSError, TypeError, ValueError, LookupError, DecoderError, NotImplementedError, BrepError, PluginNotInstalledError) as error:
+    except (ImportError, OSError, TypeError, ValueError, LookupError, DecoderError, NotImplementedError, BrepError, PluginNotInstalledError) as error:
         QMessageBox.critical(viewer.window, "Could not import data", str(error))
 
 

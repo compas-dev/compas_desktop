@@ -69,6 +69,8 @@ def export_scene(scene: Scene, path: Path, *, selection: Iterable[UUID] | None =
         else:
             included = None if selection is None else frozenset(obj.guid for root in roots for obj in (root, *root.descendants))
             drawing = (renderer or SceneRenderer()).draw(scene, include=included)
+            if drawing.splats:
+                raise ValueError("Gaussian splats require COMPAS Scene JSON or a COMPAS Scene document for export.")
             batches: ExportBatches = {}
             for guid, span in drawing.ranges.items():
                 batches[guid] = [(3, drawing.vertices[span.start : span.stop], 0)]

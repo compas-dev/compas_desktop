@@ -71,6 +71,7 @@ from compas.geometry import Cylinder
 from compas.geometry import CylindricalSurface
 from compas.geometry import Ellipse
 from compas.geometry import Frame
+from compas.geometry import GaussianSplats
 from compas.geometry import Hyperbola
 from compas.geometry import Line
 from compas.geometry import Parabola
@@ -842,6 +843,88 @@ def _pixels(image):
 
 def _shows_clay(pixels):
     return np.count_nonzero(pixels[:, 0].astype(int) - pixels[:, 2].astype(int) > 20) > 500
+
+
+@pytest.mark.parametrize("suffix", ["ply", "spz"])
+def test_gaussian_import_place_and_reopen(monkeypatch, tmp_path, suffix):
+    splats = GaussianSplats([[0, 0, 0]], [[0.3, 0.1, 0.1]], [[1, 0, 0, 0]], [0.8], [[[1, -1, 0]]])
+    scan = tmp_path / f"Scan.{suffix}"
+    (splats.to_ply if suffix == "ply" else splats.to_spz)(scan)
+    viewer = Viewer(SceneDocument(Scene()))
+    try:
+
+        def choose_scan(*args, **kwargs):
+            assert "*.ply *.spz" in kwargs["filter"]
+            return str(scan), "Gaussian Splats"
+
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", choose_scan)
+        viewer.run_action("viewer.import_data")
+        (imported,) = viewer.editor.document.item_store.values()
+        assert isinstance(imported, GaussianSplats)
+        assert imported.name == "Scan"
+        assert viewer.can_place_data(imported)
+        assert not viewer.scene.objects
+        viewer.select_items([imported.guid])
+        viewer.run_action("viewer.add_selected_data_to_scene")
+        (target,) = viewer.scene.objects
+        assert target.item is imported
+        archive = tmp_path / "scan.compasscene"
+        viewer.save_document(archive)
+        viewer.open_document(archive)
+        assert viewer.scene.object(target.guid).item == imported
+        assert viewer._scene_renderer.draw(viewer.scene).splats[0].guid == target.guid
+    finally:
+        viewer.window.close()
+
+
+@pytest.mark.parametrize("samples", [0, 4])
+def test_native_gaussian_splats_blend_and_pick(application, samples):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    blue = GaussianSplats([[0, 0, -0.2]], [[0.3, 0.09, 0.07]], [[1, 0, 0, 0]], [0.75], [[[-2, -2, 2]]])
+    red = GaussianSplats([[0, 0, 0.2]], [[0.3, 0.09, 0.07]], [[1, 0, 0, 0]], [0.75], [[[2, -2, -2]]])
+    front = scene.add(red)
+    scene.add(blue)
+    cover = scene.add(Box(0.2, 0.2, 0.1), transformation=Translation.from_vector([0, 0, 0.5]), color=Color.green(), show=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, background=(0, 0, 0), show_grid=False, samples=samples))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = window.findChild(QOpenGLWidget)
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+
+        def center_pixel():
+            image = viewport.grabFramebuffer()
+            return np.array(image.pixelColor(image.width() // 2, image.height() // 2).getRgb()[:3])
+
+        def footprint():
+            image = viewport.grabFramebuffer()
+            rgb = _pixels(image).reshape(image.height(), image.width(), 4)[:, :, :3]
+            y, x = np.nonzero(rgb[:, :, 0] > 20)
+            return np.ptp(x), np.ptp(y)
+
+        rgb = center_pixel()
+        assert rgb[0] > 160 and 30 < rgb[2] < 65
+        width, height = footprint()
+        assert width > 2 * height > 20
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
+        assert viewer.selected_object_guids == (front.guid,)
+        assert center_pixel()[1] > 80
+        viewer.select_objects(())
+        viewer.set_camera_position((0, 0, -5), (0, 0, 0))
+        rgb = center_pixel()
+        assert rgb[2] > 160 and 30 < rgb[0] < 65
+
+        viewer.set_view(View.TOP)
+        viewer.editor.execute(SetObjectAttribute("show", {cover.guid: True}))
+        assert center_pixel()[1] > 160 and center_pixel()[0] < 10
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
+        assert viewer.selected_object_guids == (cover.guid,)
+    finally:
+        window.close()
 
 
 @pytest.mark.parametrize("samples", [0, 4])

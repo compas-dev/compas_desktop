@@ -111,9 +111,11 @@ def _cut_at_plane(drawing: ObjectDrawing, guid: UUID, entry: CuttingPlane) -> Ob
     components: tuple[ComponentDrawing, ...] = ()
     snap_points: tuple[VertexRows, ...] = ()
     anchors, anchor_line = None, None
+    splats = ()
     if keep_faces:
         components = tuple(retained for batch in drawing.components for retained in _clip_component(batch, _distances(batch.rows, point, normal)))
         snap_points = tuple(points[_distances(points, point, normal) <= 0] for points in drawing.snap_points)
+        splats = tuple(replace(batch, rows=batch.rows[keep]) for batch in drawing.splats if np.any(keep := _distances(batch.rows, point, normal) <= 0))
         if drawing.anchors is not None:
             source = drawing.anchors
             keep = _distances(source.positions, point, normal) <= 0
@@ -129,7 +131,7 @@ def _cut_at_plane(drawing: ObjectDrawing, guid: UUID, entry: CuttingPlane) -> Ob
         section_rows[:, 3:] = entry.line_color
         components += (ComponentDrawing(guid, Primitive.LINES, section_rows, entry.line_weight, round_caps=True),)
         snap_points += (positions,)
-    return ObjectDrawing(faces[:, :6], components, normals=normals, snap_points=snap_points, face_vertex_keys=keys, anchors=anchors, anchor_line=anchor_line)
+    return ObjectDrawing(faces[:, :6], components, normals=normals, snap_points=snap_points, face_vertex_keys=keys, anchors=anchors, anchor_line=anchor_line, splats=splats)
 
 
 def _filled_section(faces: VertexRows, guid: UUID, entry: CuttingPlane, clips: tuple[CuttingPlane, ...]) -> ComponentDrawing | None:
