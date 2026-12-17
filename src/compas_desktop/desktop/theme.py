@@ -94,8 +94,8 @@ def dock_separator_style(theme: Theme) -> str:
     """
     return f"""
         QMainWindow::separator {{
-            width: 7px;
-            height: 7px;
+            width: {theme.sidebar_divider_width}px;
+            height: {theme.sidebar_divider_width}px;
             background: {theme.divider};
         }}
         QMainWindow::separator:hover {{
@@ -134,16 +134,12 @@ def sidebar_style(theme: Theme) -> str:
         QDockWidget QWidget {{
             color: {theme.text};
         }}
-        QDockWidget > QWidget, QWidget#viewerAnnotations,
-        QTreeView, QScrollArea, QGroupBox, QComboBox {{
+        QDockWidget > QWidget, QWidget#viewerAnnotations, QWidget#viewerCuttingPlanes,
+        QScrollArea, QComboBox {{
             background-color: {theme.panel};
         }}
-        QTreeWidget#viewerSceneTree, QTreeWidget#viewerAnnotationTree {{
-            background-color: {theme.sidebar_tree or theme.panel};
-        }}
         QScrollArea#viewerSettingsScroll, QWidget#viewerSettingsCanvas,
-        QWidget#viewerObjectSettings, QWidget#viewerAnnotationSettings,
-        QWidget#viewerSettingsCanvas QGroupBox {{
+        QWidget#viewerObjectSettings, QWidget#viewerAnnotationSettings, QTextBrowser#viewerDataDetails {{
             background-color: {theme.sidebar_settings or theme.panel};
         }}
         QTabWidget#viewerSidebarTabs {{
@@ -157,69 +153,35 @@ def sidebar_style(theme: Theme) -> str:
             background: {theme.window};
             color: {theme.text};
             border-bottom: 2px solid {theme.divider};
-            padding: 6px 15px;
+            padding: 6px 8px;
         }}
         QTabWidget#viewerSidebarTabs QTabBar::tab:selected {{
             background: {theme.panel};
             border-bottom-color: {theme.accent};
         }}
-        QTableWidget#viewerDataTable {{
-            background-color: {theme.panel};
-            border: 0;
-            selection-background-color: {theme.accent};
-            selection-color: {theme.accent_text};
-        }}
-        QTableWidget#viewerDataTable QHeaderView::section,
-        QTreeWidget#viewerAnnotationTree QHeaderView::section {{
-            background-color: {theme.window};
-            color: {theme.text};
-            border: 0;
-            padding: 4px;
-        }}
-        QPushButton#viewerAddToScene {{
-            background-color: {theme.window};
-            border: 1px solid {theme.divider};
-            border-radius: 4px;
-            padding: 4px 10px;
-        }}
-        QPushButton#viewerAddToScene:hover:enabled,
-        QPushButton#viewerAddToScene:focus:enabled {{
-            border-color: {theme.accent};
-        }}
-        QPushButton#viewerAddToScene:pressed:enabled {{
-            background-color: {theme.accent};
-            color: {theme.accent_text};
-        }}
-        QPushButton#viewerAddToScene:disabled {{
-            color: {theme.divider};
-        }}
+        {table_style(theme)}
+        {button_style(theme)}
         QTextBrowser#viewerDataDetails {{
-            background-color: {theme.panel};
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
-        QSplitter#viewerDataSplitter::handle:vertical,
-        QSplitter#viewerAnnotationSplitter::handle:vertical {{
+        QSplitter {{
+            qproperty-handleWidth: {theme.sidebar_divider_width};
+        }}
+        QSplitter::handle {{
             background-color: {theme.divider};
         }}
-        QSplitter#viewerDataSplitter::handle:vertical:hover,
-        QSplitter#viewerAnnotationSplitter::handle:vertical:hover {{
+        QSplitter::handle:hover {{
             background-color: {theme.accent};
         }}
-        QLineEdit {{
-            background-color: {theme.window};
-            border: 1px solid {theme.divider};
-            border-radius: 4px;
-            padding: 2px 5px;
-        }}
-        QLineEdit:focus {{
-            border-color: {theme.accent};
-        }}
+        {settings_field_style(theme)}
         QTreeView {{
+            background-color: {theme.sidebar_tree or theme.panel};
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
         QGroupBox {{
+            background-color: {theme.sidebar_group or theme.panel};
             border: 1px solid {theme.divider};
             border-radius: 4px;
             margin-top: 0.7em;
@@ -228,6 +190,142 @@ def sidebar_style(theme: Theme) -> str:
             subcontrol-origin: margin;
             left: 6px;
             padding: 0 3px;
+        }}
+    """
+
+
+def button_style(theme: Theme) -> str:
+    """Use the Viewer palette for buttons and their interaction states.
+
+    Parameters
+    ----------
+    theme
+        The resolved Viewer theme.
+
+    Returns
+    -------
+    str
+        Qt stylesheet rules for buttons in panels and dialogs.
+
+    Examples
+    --------
+    >>> "QPushButton:disabled" in button_style(LIGHT_THEME)
+    True
+
+    """
+    return f"""
+        QPushButton {{
+            background-color: {theme.sidebar_button or theme.window};
+            color: {theme.text};
+            border: 1px solid {theme.divider};
+            border-radius: 4px;
+            padding: 4px 10px;
+        }}
+        QPushButton:hover:enabled,
+        QPushButton:focus:enabled {{
+            border-color: {theme.accent};
+        }}
+        QPushButton:pressed:enabled {{
+            background-color: {theme.accent};
+            color: {theme.accent_text};
+        }}
+        QPushButton:disabled {{
+            color: {theme.divider};
+        }}
+    """
+
+
+def table_style(theme: Theme) -> str:
+    """Apply shared surfaces and selection colors to tables and headers.
+
+    Parameters
+    ----------
+    theme
+        The resolved Viewer theme.
+
+    Returns
+    -------
+    str
+        Qt stylesheet rules for tables and item view headers.
+
+    Examples
+    --------
+    >>> "QHeaderView::section" in table_style(LIGHT_THEME)
+    True
+
+    """
+    return f"""
+        QTableView {{
+            background-color: {theme.panel};
+            alternate-background-color: {theme.window};
+            color: {theme.text};
+            border: 0;
+            selection-background-color: {theme.accent};
+            selection-color: {theme.accent_text};
+        }}
+        QHeaderView {{
+            background-color: {theme.sidebar_header or theme.window};
+        }}
+        QHeaderView::section {{
+            background-color: {theme.sidebar_header or theme.window};
+            color: {theme.text};
+            border: 0;
+            padding: 4px;
+        }}
+    """
+
+
+def settings_field_style(theme: Theme) -> str:
+    """Use the Viewer palette for settings fields and their dropdown lists.
+
+    Parameters
+    ----------
+    theme
+        The resolved Viewer theme.
+
+    Returns
+    -------
+    str
+        Qt stylesheet rules shared by sidebar and dialog fields.
+
+    Examples
+    --------
+    >>> LIGHT_THEME.window in settings_field_style(LIGHT_THEME)
+    True
+
+    """
+    return f"""
+        QLabel, QCheckBox, QComboBox {{
+            color: {theme.text};
+        }}
+        QComboBox {{
+            combobox-popup: 0;
+        }}
+        QComboBox QAbstractItemView {{
+            background-color: {theme.panel};
+            color: {theme.text};
+            selection-background-color: {theme.accent};
+            selection-color: {theme.accent_text};
+            border: 1px solid {theme.divider};
+        }}
+        QLineEdit, QAbstractSpinBox {{
+            background-color: {theme.window};
+            color: {theme.text};
+            border: 1px solid {theme.divider};
+            border-radius: 4px;
+            padding: 2px 5px;
+        }}
+        QLineEdit:focus, QAbstractSpinBox:focus {{
+            border-color: {theme.accent};
+        }}
+        QAbstractSpinBox {{
+            padding: 2px;
+        }}
+        QAbstractSpinBox QLineEdit {{
+            background-color: {theme.window};
+            color: {theme.text};
+            border: 0;
+            padding: 0;
         }}
     """
 

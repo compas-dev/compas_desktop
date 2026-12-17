@@ -1,6 +1,7 @@
 """Inspect document items and select or create their scene occurrences."""
 
 from collections import Counter
+from functools import partial
 from html import escape
 from itertools import chain
 from typing import TYPE_CHECKING
@@ -17,7 +18,6 @@ from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame
 from PySide6.QtWidgets import QHBoxLayout
 from PySide6.QtWidgets import QHeaderView
-from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QSplitter
@@ -34,10 +34,10 @@ from compas.geometry import PlanarRegion
 from compas.geometry import Pointcloud
 from compas.geometry import PolygonalSurface
 from compas.geometry import Polyhedron
-from compas.scene.exceptions import SceneObjectNotRegisteredError
 
 from ..assets import icon_resource
 from ..desktop.icons import svg_icon
+from .data_actions import add_selected_data_to_scene
 from .item_icons import item_icon_name
 
 if TYPE_CHECKING:
@@ -87,11 +87,10 @@ class DataPanel(QSplitter):
         self._split_initialized = False
         self.setObjectName("viewerDataSplitter")
         self.setChildrenCollapsible(False)
-        self.setHandleWidth(7)
         self._table = DataTable(viewer)
         self._add_button = QPushButton("Add to Scene")
         self._add_button.setObjectName("viewerAddToScene")
-        self._add_button.clicked.connect(self._add_occurrences)
+        self._add_button.clicked.connect(partial(add_selected_data_to_scene, viewer))
         inventory = QWidget()
         inventory.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         inventory_layout = QVBoxLayout(inventory)
@@ -170,24 +169,6 @@ class DataPanel(QSplitter):
 
         """
         self._viewer.select_items(self._table.selected_guids)
-
-    @Slot()
-    def _add_occurrences(self) -> None:
-        """Add placements at scene level that share the selected document items.
-
-        Examples
-        --------
-        Select the data rows, then activate the placement button.
-
-        >>> table.selectRow(0)  # doctest: +SKIP
-        >>> panel._add_button.click()  # doctest: +SKIP
-
-        """
-        store = self._viewer.editor.document.item_store
-        try:
-            self._viewer.add_items(store[guid] for guid in self._table.selected_guids)
-        except (LookupError, TypeError, ValueError, SceneObjectNotRegisteredError) as error:
-            QMessageBox.critical(self, "Could not add scene objects", str(error))
 
 
 class DataTable(QTableWidget):

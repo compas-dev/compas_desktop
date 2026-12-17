@@ -12,7 +12,6 @@ from PySide6.QtWidgets import QMenu
 from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QSplitter
-from PySide6.QtWidgets import QTreeWidget
 from PySide6.QtWidgets import QTreeWidgetItem
 from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
@@ -21,6 +20,7 @@ from compas.scene import ArrowAnnotation
 from compas.scene import DistanceDimension
 from compas.scene.exceptions import SceneItemNotBoundError
 
+from ..desktop.sidebar_tree import SidebarTree
 from ..editor.annotation_commands import SetAnnotationGroups
 from ..editor.annotation_commands import SetAnnotationPresentation
 from .annotation_actions import group_selected_annotations
@@ -55,7 +55,7 @@ class AnnotationPanel(QWidget):
     """
 
     def __init__(self, viewer: "Viewer") -> None:
-        """Connect the annotation tree and group actions to the document editor.
+        """Connect the themed annotation tree and group actions to the document editor.
 
         Parameters
         ----------
@@ -74,7 +74,7 @@ class AnnotationPanel(QWidget):
         self._grouped_annotation_guids: set[UUID] = set()
         self._groups: dict[UUID, AnnotationGroup] = {}
         self.setObjectName("viewerAnnotations")
-        self._tree = QTreeWidget()
+        self._tree = SidebarTree()
         self._tree.setObjectName("viewerAnnotationTree")
         self._tree.setAccessibleName("Scene annotations")
         self._tree.setHeaderLabels(("Name", "Annotation"))
@@ -83,8 +83,8 @@ class AnnotationPanel(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(1, self._tree.fontMetrics().horizontalAdvance("Annotation") + 18)
-        self._tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
-        self._tree.setEditTriggers(QTreeWidget.EditTrigger.NoEditTriggers)
+        self._tree.setSelectionMode(SidebarTree.SelectionMode.ExtendedSelection)
+        self._tree.setEditTriggers(SidebarTree.EditTrigger.NoEditTriggers)
         self._tree.itemDoubleClicked.connect(self._edit_name)
         self._tree.itemChanged.connect(self._rename)
         self._tree.itemSelectionChanged.connect(self._publish_selection)
@@ -94,7 +94,6 @@ class AnnotationPanel(QWidget):
         self._splitter = QSplitter(Qt.Orientation.Vertical)
         self._splitter.setObjectName("viewerAnnotationSplitter")
         self._splitter.setChildrenCollapsible(False)
-        self._splitter.setHandleWidth(7)
         self._split_initialized = False
         self._splitter.addWidget(self._tree)
         settings = QScrollArea()

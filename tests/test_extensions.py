@@ -17,16 +17,27 @@ def test_bare_and_standard_layouts_use_the_same_registry():
     DefaultViewerUI().register(standard)
     layout = standard.resolve_layout()
     assert layout.right_panel == "viewer.scene"
-    file_menu, edit_menu, data_menu, scene_menu, annotations_menu, view_menu, select_menu, analysis_menu = layout.menus
-    assert tuple(scene_menu.action_ids()) == ("viewer.export_scene", "viewer.export_selected", "viewer.add_group", "viewer.add_object")
+    file_menu, edit_menu, data_menu, scene_menu, annotations_menu, view_menu, select_menu, analysis_menu, help_menu = layout.menus
+    assert tuple(scene_menu.action_ids()) == (
+        "viewer.export_scene",
+        "viewer.export_selected",
+        "viewer.add_group",
+        "viewer.add_object",
+        "viewer.rename_object",
+        "viewer.move_selected_objects",
+        "viewer.expand_scene_tree",
+        "viewer.collapse_scene_tree",
+        "viewer.object_settings",
+        "viewer.edit_transformation_matrix",
+        "viewer.reset_transformation",
+    )
     assert set(layout.toolbar) <= set(view_menu.action_ids())
     assert file_menu.actions == ("viewer.new", "viewer.open", "viewer.save", "viewer.save_as")
-    assert edit_menu.actions[-3:] == (None, "viewer.hide_selected", "viewer.show_all")
-    assert data_menu.actions[:4] == ("viewer.export_data", "viewer.export_selected_data", "viewer.import_data", None)
+    assert edit_menu.actions[-4:] == (None, "viewer.show_selected", "viewer.hide_selected", "viewer.show_all")
+    assert data_menu.actions[:5] == ("viewer.export_data", "viewer.export_selected_data", "viewer.import_data", "viewer.add_selected_data_to_scene", None)
     assert [item.title for item in data_menu.actions if isinstance(item, Menu)] == ["Add Primitive", "Add Curve", "Add Surface", "Add Shape", "Add Other Geometry"]
     assert annotations_menu.title == "Annotations"
     assert {"annotations.open", "annotations.add_fixed", "annotations.settings", "annotations.group", "annotations.delete"} <= set(annotations_menu.action_ids())
-    assert all(not isinstance(item, Menu) for menu in layout.menus if menu not in (data_menu, annotations_menu) for item in menu.actions)
     assert view_menu.actions.count(None) == 5
     mode_start = view_menu.actions.index("viewer.render_wireframe")
     assert view_menu.actions[mode_start - 1 : mode_start + 5] == (
@@ -39,6 +50,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
     )
     assert "viewer.invert_selection" in select_menu.actions
     assert analysis_menu.actions == ("viewer.measure_distance", "viewer.add_fixed_distance_dimension", "viewer.measure_area", "viewer.measure_volume")
+    assert help_menu == Menu("Help", ("viewer.action_overview",))
     assert set(standard.actions) == {action for menu in layout.menus for action in menu.action_ids()}
 
 

@@ -1,5 +1,6 @@
 """Assemble the standard UI through the public extension API."""
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ..assets import icon_resource
@@ -8,12 +9,15 @@ from ..extensions import ExtensionRegistry
 from ..extensions import Menu
 from ..extensions import WindowLayout
 from ..interaction.shortcuts import FOCUS_SELECTED_SHORTCUT
+from .action_overview import ACTION_OVERVIEW_ID
+from .action_overview import show_action_overview
 from .analysis_actions import register_analysis_actions
 from .annotation_actions import register_annotation_actions
 from .data_actions import register_data_actions
 from .document_history import show_document_history
 from .file_actions import register_file_actions
 from .scene_actions import register_scene_actions
+from .scene_actions import register_scene_sidebar_actions
 from .scene_panel import scene_panel
 from .selection_actions import register_object_actions
 from .selection_actions import register_selection_actions
@@ -34,7 +38,7 @@ class DefaultViewerUI:
     >>> registry = ExtensionRegistry()
     >>> DefaultViewerUI().register(registry)
     >>> [menu.title for menu in registry.resolve_layout().menus]
-    ['File', 'Edit', 'Data', 'Scene', 'Annotations', 'View', 'Select', 'Analysis']
+    ['File', 'Edit', 'Data', 'Scene', 'Annotations', 'View', 'Select', 'Analysis', 'Help']
 
     """
 
@@ -57,6 +61,7 @@ class DefaultViewerUI:
         file_actions = register_file_actions(registry)
         data_menu = register_data_actions(registry)
         export_scene, export_selected, add_group, add_object = register_scene_actions(registry)
+        rename_object, move_objects, expand_tree, collapse_tree, *object_settings = register_scene_sidebar_actions(registry)
         view_actions = register_view_actions(registry)
         render_actions = register_render_mode_actions(registry)
         settings_actions = register_viewport_settings_actions(registry)
@@ -70,6 +75,7 @@ class DefaultViewerUI:
         registry.add_action(Action("viewer.undo", "Undo", _undo, icon_resource("undo")))
         registry.add_action(Action("viewer.redo", "Redo", _redo, icon_resource("redo")))
         registry.add_action(Action("viewer.document_history", "Document History…", show_document_history))
+        registry.add_action(Action(ACTION_OVERVIEW_ID, "All Actions…", partial(show_action_overview, registry=registry), shortcut="Ctrl+Shift+P"))
         registry.add_action(Action("viewer.focus_selected", "Focus Selected", lambda viewer: viewer.focus_selected(), icon_resource("focus"), shortcut=FOCUS_SELECTED_SHORTCUT))
         registry.add_action(
             Action(
@@ -99,7 +105,10 @@ class DefaultViewerUI:
                         ("viewer.undo", "viewer.redo", "viewer.document_history", delete_selected, None, *visibility_actions),
                     ),
                     data_menu,
-                    Menu("Scene", (export_scene, export_selected, None, add_group, add_object)),
+                    Menu(
+                        "Scene",
+                        (export_scene, export_selected, None, add_group, add_object, rename_object, move_objects, None, expand_tree, collapse_tree, None, *object_settings),
+                    ),
                     annotations,
                     Menu(
                         "View",
@@ -124,6 +133,7 @@ class DefaultViewerUI:
                     ),
                     Menu("Select", selection_actions),
                     Menu("Analysis", analysis_actions),
+                    Menu("Help", (ACTION_OVERVIEW_ID,)),
                 ),
                 toolbar=view_actions,
                 right_panel="viewer.scene",

@@ -37,11 +37,19 @@ class Theme:
     divider
         The sidebar divider color as a hexadecimal string.
     sidebar_tree
-        The Scene and Annotations tree surface color, or None to use panel.
+        The sidebar tree row surface color, or None to use panel.
     sidebar_settings
-        The Scene and Annotations settings surface color, or None to use panel.
+        The sidebar settings canvas color, or None to use panel.
     measurement
         The temporary measurement and snap indicator color.
+    sidebar_header
+        The table and tree header color, or None to use window.
+    sidebar_group
+        The settings group surface color, or None to use panel.
+    sidebar_button
+        The sidebar button surface color, or None to use window.
+    sidebar_divider_width
+        The thickness of splitter handles and dock dividers in logical pixels.
 
     Examples
     --------
@@ -64,6 +72,10 @@ class Theme:
     sidebar_tree: str | None = None
     sidebar_settings: str | None = None
     measurement: str = "#2166C1"
+    sidebar_header: str | None = None
+    sidebar_group: str | None = None
+    sidebar_button: str | None = None
+    sidebar_divider_width: int = 7
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +153,10 @@ LIGHT_THEME = Theme(
     y_axis=(0.28, 0.53, 0.35),
     selection=_SELECTION_YELLOW,
     sidebar_tree="#F7F8FA",
+    sidebar_settings="#EEF2F7",
+    sidebar_header="#E7EDF4",
+    sidebar_group="#FFFFFF",
+    sidebar_button="#DFE7F0",
 )
 DARK_THEME = Theme(
     window="#212832",
@@ -156,6 +172,9 @@ DARK_THEME = Theme(
     divider="#718199",
     sidebar_settings="#202731",
     measurement="#77B5FF",
+    sidebar_header="#26313E",
+    sidebar_group="#2A343F",
+    sidebar_button="#334154",
 )
 
 __all__ = ["DARK_THEME", "LIGHT_THEME", "RGB", "Appearance", "Theme", "ViewportColors"]

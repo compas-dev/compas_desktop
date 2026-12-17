@@ -5,22 +5,17 @@ from uuid import UUID
 
 from PySide6.QtCore import QEvent
 from PySide6.QtCore import QItemSelectionModel
-from PySide6.QtCore import QPointF
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
 from PySide6.QtCore import Slot
 from PySide6.QtGui import QIcon
-from PySide6.QtGui import QPainter
-from PySide6.QtGui import QPen
-from PySide6.QtGui import QPolygonF
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QFrame
 from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QSplitter
 from PySide6.QtWidgets import QTabWidget
-from PySide6.QtWidgets import QTreeWidget
 from PySide6.QtWidgets import QTreeWidgetItem
 from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
@@ -29,6 +24,7 @@ from compas.scene import Group
 
 from ..assets import icon_resource
 from ..desktop.icons import svg_icon
+from ..desktop.sidebar_tree import SidebarTree
 from ..editor import MoveObjects
 from ..editor import RenameObject
 from ..extensions import Panel
@@ -38,9 +34,6 @@ from .item_icons import item_icon_name
 from .object_settings import ObjectSettings
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QModelIndex
-    from PySide6.QtCore import QPersistentModelIndex
-    from PySide6.QtCore import QRect
     from PySide6.QtGui import QDropEvent
     from PySide6.QtGui import QShowEvent
 
@@ -52,7 +45,7 @@ if TYPE_CHECKING:
 _ICON_SIZE = 16
 
 
-class _SceneTree(QTreeWidget):
+class _SceneTree(SidebarTree):
     """Display the Core scene-object hierarchy with geometry icons.
 
     Parameters
@@ -206,41 +199,6 @@ class _SceneTree(QTreeWidget):
             self._icons.clear()
             self.refresh()
 
-    def drawBranches(self, painter: QPainter, rect: "QRect", index: "QModelIndex | QPersistentModelIndex") -> None:
-        """Draw a theme-colored disclosure chevron in Qt's branch area.
-
-        Parameters
-        ----------
-        painter
-            The painter supplied by Qt.
-        rect
-            The indentation area beside the row.
-        index
-            The model index for the row.
-
-        Examples
-        --------
-        Qt redraws the chevron after a group is collapsed.
-
-        >>> group_row.setExpanded(False)  # doctest: +SKIP
-
-        """
-        if not self.model().hasChildren(index):
-            return
-        right_to_left = self.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        half_indent = self.indentation() / 2
-        x = rect.left() + half_indent if right_to_left else rect.right() + 1 - half_indent
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(self.palette().text().color(), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.translate(x, rect.y() + rect.height() / 2)
-        if self.isExpanded(index):
-            painter.rotate(90)
-        elif right_to_left:
-            painter.rotate(180)
-        painter.drawPolyline(QPolygonF([QPointF(-1.75, -3.5), QPointF(1.75, 0), QPointF(-1.75, 3.5)]))
-        painter.restore()
-
     def _scene_icon(self, occurrence: "SceneObject") -> QIcon:
         """Use the shared item icon for the bound geometry and current palette.
 
@@ -365,6 +323,7 @@ class _ScenePanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._splitter = QSplitter(Qt.Orientation.Vertical)
+        self._splitter.setObjectName("viewerSceneSplitter")
         self._splitter.setChildrenCollapsible(False)
         self._splitter.addWidget(_SceneTree(viewer))
 
@@ -407,7 +366,7 @@ class _ScenePanel(QWidget):
 
 
 def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
-    """Build the tabbed sidebar with an Annotations placeholder.
+    """Build the stock sidebar tabs for scene and viewport controls.
 
     Parameters
     ----------
@@ -444,7 +403,7 @@ def scene_panel(*, include_data: bool = False) -> Panel:
     Parameters
     ----------
     include_data
-        Include Data and Annotations beside Scene.
+        Include the Data and Annotations tabs beside Scene.
 
     Returns
     -------

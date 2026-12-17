@@ -260,6 +260,9 @@ class ViewerWindow(QMainWindow):
         for action in actions.values():
             if action.isCheckable():
                 action.triggered.connect(update_actions)
+        if layout.menus:
+            for menu in self.menuBar().findChildren(QMenu):
+                menu.aboutToShow.connect(update_actions)
         self.scene_refreshed.connect(update_actions)
         self.selection_changed.connect(update_actions)
         self.item_selection_changed.connect(update_actions)

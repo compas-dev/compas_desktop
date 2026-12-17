@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtCore import QRect
 from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QDropEvent
 from PySide6.QtGui import QIcon
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import QCheckBox
 from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QComboBox
 from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialogButtonBox
 from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QDoubleSpinBox
 from PySide6.QtWidgets import QFileDialog
@@ -141,6 +143,7 @@ from compas_desktop.persistence import load_scene_json
 from compas_desktop.rendering import MeshRenderer
 from compas_desktop.rendering import SceneDrawing
 from compas_desktop.rendering.scene_colors import channel_color
+from compas_desktop.standard import DefaultViewerUI
 from compas_desktop.standard import register_sidebar_actions
 from compas_desktop.standard.geometry_dialog import GeometryDialog
 from compas_desktop.theme import DARK_THEME
@@ -3050,6 +3053,78 @@ def _menu_action(viewer, *path):
     return next(action for action in menu.actions() if action.text() == path[-1])
 
 
+def test_action_overview_searches_and_runs_the_viewer_registry(monkeypatch):
+    class ExtraActions:
+        def register(self, registry):
+            registry.add_action(Action("example.toggle_grid", "Toggle example grid", lambda viewer: viewer.toggle_grid()))
+
+    viewer = Viewer(SceneDocument(Scene()), extensions=(DefaultViewerUI(), ExtraActions()))
+    initial_grid = viewer._viewport.grid_settings.visible
+
+    def choose_action(dialog):
+        assert dialog.windowTitle() == "All Actions"
+        table = dialog.findChild(QTableWidget)
+        search = dialog.findChild(QLineEdit)
+        buttons = dialog.findChild(QDialogButtonBox)
+        run = next(button for button in buttons.buttons() if button.text() == "Run")
+        rows = {table.item(row, 0).data(Qt.ItemDataRole.UserRole): row for row in range(table.rowCount())}
+        assert rows.keys() == viewer._actions.keys()
+        assert table.item(rows["viewer.fit"], 2).text() == "H"
+
+        search.setText("nothing matches this phrase")
+        assert table.isHidden() and not run.isEnabled()
+        search.setText("example.toggle_grid")
+        assert table.item(table.currentRow(), 1).text() == "Action overview"
+        assert run.isEnabled()
+        run.click()
+        assert viewer._viewport.grid_settings.visible == initial_grid
+        return dialog.result()
+
+    monkeypatch.setattr(QDialog, "exec", choose_action)
+    try:
+        _menu_action(viewer, "Help", "All Actions…").trigger()
+        assert viewer._viewport.grid_settings.visible != initial_grid
+    finally:
+        viewer.window.close()
+
+
+def test_native_action_overview_opens_from_viewport_shortcut_and_runs_with_enter(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native desktop window.")
+
+    viewer = Viewer(SceneDocument(Scene()))
+    window = viewer.window
+    viewport = viewer._viewport
+    initial_grid = viewport.grid_settings.visible
+    observed = []
+
+    def search_and_run():
+        dialog = window.findChild(QDialog, "viewerActionOverview")
+        if dialog is None or not dialog.isVisible():
+            return
+        search = dialog.findChild(QLineEdit)
+        observed.append(dialog.focusWidget() is search)
+        QTest.keyClicks(search, "toggle grid")
+        QTest.keyClick(search, Qt.Key.Key_Return)
+        if dialog.isVisible():
+            dialog.reject()
+
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        window.raise_()
+        window.activateWindow()
+        QApplication.setActiveWindow(window)
+        viewport.setFocus()
+        QTimer.singleShot(200, search_and_run)
+        QTest.keyClick(viewport, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        QTest.qWait(250)
+        assert observed == [True]
+        assert viewport.grid_settings.visible != initial_grid
+    finally:
+        window.close()
+
+
 def test_annotations_menu_creates_and_edits_annotations(monkeypatch):
     scene = Scene()
     start = scene.add(Point(0, 0, 0), name="Start")
@@ -3439,6 +3514,52 @@ def test_native_render_modes_change_pixels_and_wireframe_pick_targets(applicatio
         window.close()
 
 
+def test_scene_and_data_sidebar_actions_are_available_from_menus(monkeypatch):
+    scene = Scene()
+    group = scene.add_group("Assembly")
+    anchor = Point(1, 0, 0, name="Anchor")
+    original = scene.add(anchor, transformation=Translation.from_vector([2, 0, 0]))
+    reference = group.add(Point(0, 0, 0), name="Reference")
+    viewer = Viewer(SceneDocument(scene))
+    try:
+        add = _menu_action(viewer, "Data", "Add to Scene")
+        assert not add.isEnabled()
+        viewer.select_items((anchor.guid,))
+        assert add.isEnabled()
+        add.trigger()
+        assert viewer.selected_object_guid != original.guid
+        assert scene.object(viewer.selected_object_guid).item is anchor
+        assert viewer.editor.undo()
+
+        viewer.select_object(original.guid)
+        monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Survey marker", True))
+        _menu_action(viewer, "Scene", "Rename Selected…").trigger()
+        assert original.name == "Survey marker"
+        monkeypatch.setattr(QInputDialog, "getItem", lambda *args, **kwargs: ("Before Reference in Assembly", True))
+        _menu_action(viewer, "Scene", "Move Selected…").trigger()
+        assert group.children == (original, reference)
+        assert viewer.editor.undo() and original.parent is scene.root
+
+        _menu_action(viewer, "Scene", "Edit Object Settings…").trigger()
+        tabs = viewer.window.findChild(QTabWidget, "viewerSidebarTabs")
+        assert tabs.currentIndex() == 0
+        matrix = "[[1, 0, 0, 8], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]"
+        monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *args, **kwargs: (matrix, True))
+        _menu_action(viewer, "Scene", "Edit Transformation Matrix…").trigger()
+        assert original.transformation.translation_vector.x == 8
+        assert viewer.editor.undo() and original.transformation.translation_vector.x == 2
+        _menu_action(viewer, "Scene", "Reset Transformation").trigger()
+        assert original.transformation is None
+        assert viewer.editor.undo() and original.transformation.translation_vector.x == 2
+
+        _menu_action(viewer, "Edit", "Hide Selected").trigger()
+        assert not original.show
+        _menu_action(viewer, "Edit", "Show Selected").trigger()
+        assert original.show
+    finally:
+        viewer.window.close()
+
+
 def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(application):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
@@ -3680,6 +3801,53 @@ def test_native_scene_tree_geometry_icons_and_group_disclosure(application):
             assert np.any(np.all(selected == QColor(theme.accent_text).getRgb(), axis=1))
             viewer.select_objects(())
 
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("panel", ["scene", "annotations"])
+def test_native_group_disclosure_uses_the_row_foreground_in_both_themes(application, panel):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native desktop window.")
+
+    scene = Scene()
+    if panel == "scene":
+        group = scene.add_group("Assembly")
+        group.add(Point(0, 0, 0))
+        tree_name = "viewerSceneTree"
+    else:
+        if not hasattr(scene, "add_annotation_group"):
+            pytest.skip("This check needs a Core checkout with annotation groups.")
+        note = scene.add_annotation(TextAnnotation("Reference", (0, 0, 0)))
+        group = scene.add_annotation_group("Notes", (note.guid,))
+        tree_name = "viewerAnnotationTree"
+    viewer = Viewer(SceneDocument(scene))
+    window = viewer.window
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        if panel == "annotations":
+            viewer.run_action("annotations.open")
+        tree = window.findChild(QTreeWidget, tree_name)
+        branch = tree.topLevelItem(0)
+        select = viewer.select_objects if panel == "scene" else viewer.select_annotations
+        for appearance, theme in (("light", LIGHT_THEME), ("dark", DARK_THEME), ("light", LIGHT_THEME)):
+            viewer.set_appearance(appearance)
+            for selection, foreground, background in (
+                ((), theme.text, theme.sidebar_tree or theme.panel),
+                ((group.guid,), theme.accent_text, theme.accent),
+            ):
+                select(selection)
+                assert branch.isSelected() == bool(selection)
+                row = tree.visualItemRect(branch)
+                indicator = row.adjusted(-tree.indentation(), 0, -row.width(), 0)
+                for expanded in (True, False):
+                    assert branch.isExpanded() == expanded
+                    pixels = _pixels(tree.viewport().grab(indicator).toImage())
+                    assert np.count_nonzero(np.all(pixels == QColor(foreground).getRgb(), axis=1)) >= 6
+                    assert np.count_nonzero(np.all(pixels == QColor(background).getRgb(), axis=1)) > len(pixels) / 2
+                    QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
+                assert branch.isExpanded()
     finally:
         window.close()
 

@@ -1,21 +1,30 @@
-"""Scene exchange and insertion actions for the default Viewer extension."""
+"""Scene exchange, insertion, and sidebar actions for the stock Viewer."""
 
 from collections import Counter
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QInputDialog
+from PySide6.QtWidgets import QLineEdit
 from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QTabWidget
+from PySide6.QtWidgets import QTreeWidget
 
 from compas.scene import Group
 from compas.scene.exceptions import SceneObjectNotRegisteredError
 
 from ..editor import InsertObjects
+from ..editor import MoveObjects
+from ..editor import RenameObject
 from ..extensions import Action
 from ..extensions import ExtensionRegistry
+from .object_settings import ObjectSettings
+from .transformation_settings import TransformationSettings
 
 if TYPE_CHECKING:
     from ..viewer import Viewer
@@ -55,6 +64,202 @@ def register_scene_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     for action in actions:
         registry.add_action(action)
     return tuple(action.id for action in actions)
+
+
+def register_scene_sidebar_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
+    """Register menu access to scene tree and Object Settings commands.
+
+    Parameters
+    ----------
+    registry
+        The registry for a layout with the stock Scene sidebar.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Scene sidebar action IDs in menu order.
+
+    Examples
+    --------
+    >>> "viewer.move_selected_objects" in register_scene_sidebar_actions(ExtensionRegistry())
+    True
+
+    """
+    actions = (
+        Action("viewer.rename_object", "Rename Selected…", _rename_selected, enabled=lambda viewer: len(viewer.selected_object_guids) == 1),
+        Action("viewer.move_selected_objects", "Move Selected…", _move_selected, enabled=lambda viewer: bool(viewer.selected_object_guids)),
+        Action("viewer.expand_scene_tree", "Expand All", partial(_set_tree_expanded, True)),
+        Action("viewer.collapse_scene_tree", "Collapse All", partial(_set_tree_expanded, False)),
+        Action("viewer.object_settings", "Edit Object Settings…", _show_object_settings, enabled=lambda viewer: bool(viewer.selected_object_guids)),
+        Action(
+            "viewer.edit_transformation_matrix",
+            "Edit Transformation Matrix…",
+            partial(_run_transformation_action, TransformationSettings.edit_matrix),
+            enabled=lambda viewer: bool(viewer.selected_object_guids),
+        ),
+        Action(
+            "viewer.reset_transformation",
+            "Reset Transformation",
+            partial(_run_transformation_action, TransformationSettings.reset),
+            enabled=lambda viewer: bool(viewer.selected_object_guids),
+        ),
+    )
+    for action in actions:
+        registry.add_action(action)
+    return tuple(action.id for action in actions)
+
+
+def _rename_selected(viewer: "Viewer") -> None:
+    """Prompt for a new name and use the same edit as the Scene tree.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer that owns the selected occurrence.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.rename_object")  # doctest: +SKIP
+
+    """
+    selection = viewer.selected_object_guids
+    if len(selection) != 1:
+        return
+    guid = selection[0]
+    name, accepted = QInputDialog.getText(viewer.window, "Rename Scene Object", "Name", text=viewer.scene.object(guid).name)
+    if accepted and name.strip():
+        viewer.editor.execute(RenameObject(guid, name.strip()))
+
+
+def _move_selected(viewer: "Viewer") -> None:
+    """Offer the same parent and sibling positions as dragging in the Scene tree.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer that owns the scene and selection.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.move_selected_objects")  # doctest: +SKIP
+
+    """
+    selection = viewer.selected_object_guids
+    if not selection:
+        return
+    selected = set(selection)
+    scene = viewer.scene
+    destinations: list[tuple[str, UUID | None, int | None]] = []
+    for group in (scene.root, *(obj for obj in scene.objects if isinstance(obj, Group))):
+        ancestors = tuple(group.ancestors)
+        if selected.intersection((group.guid, *(ancestor.guid for ancestor in ancestors))):
+            continue
+        parents = (ancestor.name for ancestor in reversed(ancestors) if ancestor is not scene.root)
+        path = " / ".join((*parents, group.name))
+        parent = None if group is scene.root else group.guid
+        destinations.append((f"End of {path}", parent, None))
+        destinations.extend((f"Before {child.name} in {path}", parent, index) for index, child in enumerate(group.children) if child.guid not in selected)
+    counts = Counter(label for label, _, _ in destinations)
+    choices = {f"{label} ({index + 1})" if counts[label] > 1 else label: (parent, gap) for index, (label, parent, gap) in enumerate(destinations)}
+    choice, accepted = QInputDialog.getItem(viewer.window, "Move Scene Objects", "Destination", list(choices), editable=False)
+    if accepted:
+        parent, gap = choices[choice]
+        viewer.editor.execute(MoveObjects(selection, parent, gap))
+
+
+def _show_scene_dock(viewer: "Viewer") -> QDockWidget | None:
+    """Reveal the stock Scene tab or standalone Scene panel.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer with the mounted sidebar.
+
+    Returns
+    -------
+    QDockWidget | None
+        The Scene dock, when mounted.
+
+    Examples
+    --------
+    >>> _show_scene_dock(viewer)  # doctest: +SKIP
+
+    """
+    dock = viewer.window.findChild(QDockWidget, "viewer.scene")
+    if dock is not None:
+        dock.show()
+        if isinstance(tabs := dock.widget(), QTabWidget):
+            tabs.setCurrentIndex(0)
+    return dock
+
+
+def _set_tree_expanded(expanded: bool, viewer: "Viewer") -> None:
+    """Change the disclosure state of all Scene tree branches.
+
+    Parameters
+    ----------
+    expanded
+        Whether the tree branches should be expanded.
+    viewer
+        The Viewer that owns the Scene sidebar.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.expand_scene_tree")  # doctest: +SKIP
+
+    """
+    dock = _show_scene_dock(viewer)
+    if dock is not None and (tree := dock.findChild(QTreeWidget, "viewerSceneTree")) is not None:
+        if expanded:
+            tree.expandAll()
+        else:
+            tree.collapseAll()
+
+
+def _show_object_settings(viewer: "Viewer") -> ObjectSettings | None:
+    """Reveal Object Settings and focus the name field when available.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer with the object selection and sidebar.
+
+    Returns
+    -------
+    ObjectSettings | None
+        The mounted inspector, if available.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.object_settings")  # doctest: +SKIP
+
+    """
+    dock = _show_scene_dock(viewer)
+    settings = dock.findChild(ObjectSettings) if dock is not None else None
+    if settings is not None and (name := settings.findChild(QLineEdit, "object.name")) is not None:
+        name.setFocus()
+        name.selectAll()
+    return settings
+
+
+def _run_transformation_action(action: Callable[[TransformationSettings], None], viewer: "Viewer") -> None:
+    """Run the same transformation operation as the Object Settings button.
+
+    Parameters
+    ----------
+    action
+        The operation on the selected objects' transformation controls.
+    viewer
+        The Viewer with the scene selection and sidebar.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.reset_transformation")  # doctest: +SKIP
+
+    """
+    if viewer.selected_object_guids and (settings := _show_object_settings(viewer)) is not None:
+        if (transformation := settings.findChild(TransformationSettings)) is not None:
+            action(transformation)
 
 
 def _export(viewer: "Viewer", *, selected: bool) -> None:

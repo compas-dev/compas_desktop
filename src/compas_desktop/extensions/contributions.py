@@ -17,8 +17,8 @@ class Action:
     """A named operation that menus and toolbars can share.
 
     The viewer calls the callback for its side effects.
-    An optional enabled predicate runs after layout setup and on document,
-    selection, and isolation changes.
+    An optional enabled predicate runs after layout setup, before opening a menu,
+    and on document, selection, and isolation changes.
 
     Parameters
     ----------

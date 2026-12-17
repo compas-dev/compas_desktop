@@ -1,5 +1,6 @@
 """Match and edit scene occurrences through the shared Viewer selection."""
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QColor
@@ -78,7 +79,8 @@ def register_object_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     """
     actions = (
         Action("viewer.delete_selected", "Delete Selected", _delete, icon_resource("delete")),
-        Action("viewer.hide_selected", "Hide Selected", _hide, icon_resource("hide")),
+        Action("viewer.show_selected", "Show Selected", partial(_set_selected_visibility, True), icon_resource("show"), enabled=lambda viewer: bool(viewer.selected_object_guids)),
+        Action("viewer.hide_selected", "Hide Selected", partial(_set_selected_visibility, False), icon_resource("hide")),
         Action("viewer.show_all", "Show All", _show_all, icon_resource("show")),
     )
     for action in actions:
@@ -191,11 +193,13 @@ def _delete(viewer: "Viewer") -> None:
     viewer.editor.execute(DeleteObjects(viewer.selected_object_guids), label="Delete Selected")
 
 
-def _hide(viewer: "Viewer") -> None:
-    """Turn off visibility for the selected occurrences.
+def _set_selected_visibility(show: bool, viewer: "Viewer") -> None:
+    """Set visibility for the selected occurrences in one undoable edit.
 
     Parameters
     ----------
+    show
+        The new visibility value.
     viewer
         The Viewer that owns the active document and viewport.
 
@@ -204,7 +208,7 @@ def _hide(viewer: "Viewer") -> None:
     >>> viewer.run_action("viewer.hide_selected")  # doctest: +SKIP
 
     """
-    viewer.editor.execute(SetObjectAttribute("show", dict.fromkeys(viewer.selected_object_guids, False)), label="Hide Selected")
+    viewer.editor.execute(SetObjectAttribute("show", dict.fromkeys(viewer.selected_object_guids, show)), label="Show Selected" if show else "Hide Selected")
 
 
 def _show_all(viewer: "Viewer") -> None:

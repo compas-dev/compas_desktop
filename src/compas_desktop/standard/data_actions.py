@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QMessageBox
 from compas.data import DecoderError
 from compas.geometry import BrepError
 from compas.plugins import PluginNotInstalledError
+from compas.scene.exceptions import SceneObjectNotRegisteredError
 
 from ..extensions import Action
 from ..extensions import ExtensionRegistry
@@ -51,6 +52,7 @@ def register_data_actions(registry: ExtensionRegistry) -> Menu:
         Action("viewer.export_data", "Export…", partial(_export_data, selected=False)),
         Action("viewer.export_selected_data", "Export Selected…", partial(_export_data, selected=True), enabled=lambda viewer: bool(viewer.selected_item_guids)),
         Action("viewer.import_data", "Import…", _import_data),
+        Action("viewer.add_selected_data_to_scene", "Add to Scene", add_selected_data_to_scene, enabled=lambda viewer: bool(viewer.selected_item_guids)),
     )
     for action in actions:
         registry.add_action(action)
@@ -63,6 +65,27 @@ def register_data_actions(registry: ExtensionRegistry) -> Menu:
             ids.append(action_id)
         submenus.append(Menu(title, tuple(ids)))
     return Menu("Data", (*(action.id for action in actions), None, *submenus))
+
+
+def add_selected_data_to_scene(viewer: "Viewer") -> None:
+    """Place selected inventory items at scene level with their existing bindings.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer that owns the inventory and scene.
+
+    Examples
+    --------
+    >>> viewer.select_items([item.guid])  # doctest: +SKIP
+    >>> viewer.run_action("viewer.add_selected_data_to_scene")  # doctest: +SKIP
+
+    """
+    store = viewer.editor.document.item_store
+    try:
+        viewer.add_items(store[guid] for guid in viewer.selected_item_guids)
+    except (LookupError, TypeError, ValueError, SceneObjectNotRegisteredError) as error:
+        QMessageBox.critical(viewer.window, "Could not add scene objects", str(error))
 
 
 def _export_data(viewer: "Viewer", *, selected: bool) -> None:

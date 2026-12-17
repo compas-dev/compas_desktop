@@ -75,10 +75,10 @@ class TransformationSettings(QGroupBox):
         form.addRow(self._notice)
         edit_matrix = QPushButton("Edit Matrix…")
         edit_matrix.setObjectName("object.transformation.matrix")
-        edit_matrix.clicked.connect(self._edit_matrix)
+        edit_matrix.clicked.connect(self.edit_matrix)
         reset = QPushButton("Reset")
         reset.setObjectName("object.transformation.reset")
-        reset.clicked.connect(self._reset)
+        reset.clicked.connect(self.reset)
         buttons = QHBoxLayout()
         buttons.addWidget(edit_matrix)
         buttons.addWidget(reset)
@@ -152,12 +152,12 @@ class TransformationSettings(QGroupBox):
             changes.append(previous if updated.list == transform.list else updated)
         self._apply("transformation", changes)
 
-    def _edit_matrix(self) -> None:
+    def edit_matrix(self) -> None:
         """Open an editor for a complete local matrix and apply it to the selection.
 
         Examples
         --------
-        >>> settings._edit_matrix()  # doctest: +SKIP
+        >>> settings.edit_matrix()  # doctest: +SKIP
 
         """
         matrices = [[list(row) for row in (value if value is not None else Transformation()).matrix] for value in self._values]
@@ -173,12 +173,12 @@ class TransformationSettings(QGroupBox):
             except (TypeError, ValueError, LookupError) as error:
                 self._report_error(f"Transformation — {error}")
 
-    def _reset(self) -> None:
+    def reset(self) -> None:
         """Clear the selected local transformations.
 
         Examples
         --------
-        >>> settings._reset()  # doctest: +SKIP
+        >>> settings.reset()  # doctest: +SKIP
 
         """
         self._apply("transformation", [None] * len(self._values))
