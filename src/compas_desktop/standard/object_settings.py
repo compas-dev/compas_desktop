@@ -6,12 +6,15 @@ from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QFormLayout
 from PySide6.QtWidgets import QGroupBox
 from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
 
 from compas.scene import SceneObject
 
 from ..editor import SetObjectAttribute
+from .mesh_colormap_dialog import selected_mesh
+from .mesh_colormap_dialog import show_mesh_colormap
 from .object_setting_field import FieldKind
 from .object_setting_field import ObjectSettingField
 from .object_setting_field import field_kind
@@ -74,6 +77,10 @@ class ObjectSettings(QWidget):
         self._transformations = TransformationSettings(self._apply, self._show_error)
         layout.insertWidget(2, self._transformations)
         self._groups["Info"][1].addRow("Type", self._info)
+        self._colormap = QPushButton("Color Map…")
+        self._colormap.setObjectName("object.meshColormap")
+        self._colormap.clicked.connect(lambda: show_mesh_colormap(self._viewer))
+        self._groups["Color"][1].addRow(self._colormap)
         layout.addWidget(self._error)
         layout.addStretch()
         viewer.selection_changed.connect(self.refresh)
@@ -82,7 +89,7 @@ class ObjectSettings(QWidget):
 
     @Slot()
     def refresh(self) -> None:
-        """Resolve common field types and refresh the controls from Core.
+        """Resolve common Core field types and refresh the mesh colormap control.
 
         Examples
         --------
@@ -110,9 +117,12 @@ class ObjectSettings(QWidget):
             field.set_values(values[name], automatic_colors=automatic_colors)
         self._transformations.set_values([obj.transformation for obj in objects])
         self._empty.setVisible(not objects)
+        show_colormap = selected_mesh(self._viewer) is not None
+        self._colormap.setVisible(show_colormap)
         self._info.setText(", ".join(dict.fromkeys(type(obj).__name__ for obj in objects)))
-        for group, form in self._groups.values():
-            group.setVisible(bool(objects) and form.rowCount() > 0)
+        for title, (group, form) in self._groups.items():
+            hidden_rows = int(title == "Color" and not show_colormap)
+            group.setVisible(bool(objects) and form.rowCount() > hidden_rows)
 
     def _rebuild_fields(self, schema: dict[str, FieldKind]) -> None:
         """Rebuild controls for the shared editable schema.

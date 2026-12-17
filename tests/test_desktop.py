@@ -55,6 +55,8 @@ from PySide6.QtWidgets import QTreeWidget
 from PySide6.QtWidgets import QWidget
 
 from compas.colors import Color
+from compas.colors import ColorDict
+from compas.colors import ColorMap
 from compas.data import json_dump
 from compas.data import json_load
 from compas.datastructures import Graph
@@ -3051,6 +3053,155 @@ def _menu_action(viewer, *path):
         parents.append(next(action for action in menu.actions() if action.text() == name))
         menu = parents[-1].menu()
     return next(action for action in menu.actions() if action.text() == path[-1])
+
+
+def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(monkeypatch, tmp_path):
+    mesh = Mesh.from_vertices_and_faces([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [[0, 1, 2, 3]])
+    for key, value in [(0, -5), (1, 5), (2, 20)]:
+        mesh.vertex_attribute(key, "stress", value)
+    old_colors = ColorDict(Color.red())
+    old_colors[0] = Color.green()
+    scene = Scene()
+    occurrence = scene.add(mesh, vertex_color=old_colors)
+    other = scene.add(mesh, name="Other occurrence")
+    viewer = Viewer(SceneDocument(scene))
+    action = _menu_action(viewer, "Scene", "Color Mesh by Vertex Data…")
+
+    def choose(dialog):
+        attribute = dialog.findChild(QComboBox, "meshColormap.attribute")
+        assert attribute.currentText() == "stress"
+        dialog.findChild(QComboBox, "meshColormap.palette").setCurrentText("Plasma")
+        dialog.findChild(QComboBox, "meshColormap.range").setCurrentText("Fixed")
+        minimum = dialog.findChild(QLineEdit, "meshColormap.minimum")
+        maximum = dialog.findChild(QLineEdit, "meshColormap.maximum")
+        apply = next(button for button in dialog.findChild(QDialogButtonBox).buttons() if button.text() == "Apply")
+        minimum.setText("invalid")
+        apply.click()
+        assert not viewer.editor.history and not occurrence.use_vertex_colors
+        minimum.setText("0")
+        maximum.setText("10")
+        apply.click()
+        return dialog.result()
+
+    monkeypatch.setattr(QDialog, "exec", choose)
+    try:
+        assert not action.isEnabled()
+        viewer.select_object(occurrence.guid)
+        assert action.isEnabled()
+        sidebar_button = viewer.window.findChild(QPushButton, "object.meshColormap")
+        assert not sidebar_button.isHidden()
+        sidebar_button.click()
+        assert occurrence.use_vertex_colors and not other.use_vertex_colors
+        plasma = ColorMap.from_mpl("plasma")
+        assert [occurrence.vertex_color[key] for key in range(4)] == [plasma(0.0), plasma(0.5), plasma(1.0), Color.red()]
+        assert viewer.editor.undo()
+        assert not occurrence.use_vertex_colors and occurrence.vertex_color.__data__ == old_colors.__data__
+        assert viewer.editor.redo()
+        assert occurrence.use_vertex_colors
+
+        calls = []
+
+        def vertex_x(key):
+            calls.append(key)
+            return mesh.vertex_coordinates(key)[0]
+
+        custom = ColorMap.from_two_colors(Color.blue(), Color.red())
+        assert viewer.color_mesh_vertices(occurrence.guid, vertex_x, colormap=custom)
+        assert calls == list(mesh.vertices())
+        assert not viewer.color_mesh_vertices(occurrence, vertex_x, colormap=custom)
+        with pytest.raises(ValueError, match="No vertices"):
+            viewer.color_mesh_vertices(occurrence, "missing")
+        assert len(viewer.editor.history) == 2
+        assert viewer.editor.undo() and occurrence.vertex_color[1] == plasma(0.5)
+        assert viewer.editor.redo() and occurrence.vertex_color[1] == Color.red()
+
+        path = tmp_path / "vertex-colors.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        restored = viewer.scene.object(occurrence.guid)
+        assert isinstance(restored, MeshObject) and restored.use_vertex_colors
+        assert restored.vertex_color.__data__ == occurrence.vertex_color.__data__
+        assert restored.mesh.vertex_attribute(1, "stress") == 5
+    finally:
+        viewer.window.close()
+
+
+def test_native_mesh_colormap_interpolates_vertex_colors_across_faces(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    mesh = Mesh.from_meshgrid(4, 1, 2, 1)
+    scene = Scene()
+    occurrence = scene.add(mesh, show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window, viewport = viewer.window, viewer._viewport
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        assert viewer.color_mesh_vertices(occurrence, "x", colormap=ColorMap.from_two_colors(Color.red(), Color.blue()))
+        image = viewport.grabFramebuffer()
+        world_to_clip = viewport._camera.matrix(viewport.width(), viewport.height())
+        channels = []
+        for x in (0.5, 2.0, 3.5):
+            clip = world_to_clip @ [x, 1.0, 0.0, 1.0]
+            px, py = clip[:2] / clip[3]
+            color = image.pixelColor(round((1 + px) * image.width() / 2), round((1 - py) * image.height() / 2))
+            channels.append((color.red(), color.blue()))
+        assert channels[0] == pytest.approx((223, 32), abs=3)
+        assert channels[1] == pytest.approx((128, 128), abs=3)
+        assert channels[2] == pytest.approx((32, 223), abs=3)
+    finally:
+        window.close()
+
+
+def test_native_mesh_colormap_dropdowns_use_viewer_colors(application, monkeypatch):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native desktop window.")
+
+    scene = Scene()
+    occurrence = scene.add(Mesh.from_meshgrid(1, 1))
+    viewer = Viewer(SceneDocument(scene))
+    window = viewer.window
+    viewer.select_object(occurrence.guid)
+    checked = []
+
+    def check_popups(dialog):
+        dialog.show()
+        try:
+            assert QTest.qWaitForWindowExposed(dialog, 4000)
+            theme = viewer.viewport_base_theme
+            for control in ("attribute", "palette", "range"):
+                combo = dialog.findChild(QComboBox, "meshColormap." + control)
+                combo.setFocus()
+                combo.showPopup()
+                view = combo.view()
+                try:
+                    assert view.isVisible()
+                    pixels = _pixels(view.viewport().grab().toImage())
+                    for color in (theme.panel, theme.text, theme.accent, theme.accent_text):
+                        assert np.any(np.all(pixels == QColor(color).getRgb(), axis=1)), (control, color)
+                    if control == "palette":
+                        second = view.visualRect(view.model().index(1, 0)).center()
+                        QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=second)
+                        assert combo.currentText() == "Plasma"
+                finally:
+                    combo.hidePopup()
+            checked.append(theme)
+        finally:
+            dialog.reject()
+        return dialog.result()
+
+    monkeypatch.setattr(QDialog, "exec", check_popups)
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        for appearance in ("light", "dark", "light"):
+            viewer.set_appearance(appearance)
+            viewer.run_action("viewer.mesh_colormap")
+        assert checked == [LIGHT_THEME, DARK_THEME, LIGHT_THEME]
+    finally:
+        window.close()
 
 
 def test_action_overview_searches_and_runs_the_viewer_registry(monkeypatch):

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from compas.colors import Color
+from compas.colors import ColorMap
 from compas.datastructures import Graph
 from compas.datastructures import Mesh
 from compas.datastructures import VolMesh
@@ -57,6 +58,9 @@ from compas_desktop.editor import DocumentChange
 from compas_desktop.editor import SceneDocument
 from compas_desktop.interaction import Camera
 from compas_desktop.interaction import View
+from compas_desktop.mesh_colormap import map_vertex_colors
+from compas_desktop.mesh_colormap import numeric_vertex_attributes
+from compas_desktop.mesh_colormap import vertex_scalars
 from compas_desktop.rendering import MeshRenderer
 from compas_desktop.rendering import ObjectDrawing
 from compas_desktop.rendering import Primitive
@@ -65,6 +69,24 @@ from compas_desktop.rendering import SceneRenderer
 from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.rendering.viewport_helpers import grid_vertices
 from compas_desktop.theme import LIGHT_THEME
+
+
+def test_mesh_vertex_colormap_handles_defaults_missing_values_and_fixed_ranges():
+    mesh = Mesh(default_vertex_attributes={"stress": 5.0})
+    mesh.add_vertex(key=2, stress=-5, label="left")
+    mesh.add_vertex(key=5, stress=float("nan"))
+    mesh.add_vertex(key=9)
+    mesh.add_vertex(key=20, stress=15)
+    assert numeric_vertex_attributes(mesh) == ("stress", "x", "y", "z")
+    values = vertex_scalars(mesh, "stress")
+    assert values == {2: -5, 9: 5, 20: 15}
+    assert vertex_scalars(mesh, lambda key: key if key != 5 else None) == {2: 2, 9: 9, 20: 20}
+    palette = ColorMap.from_mpl("viridis")
+    colors = map_vertex_colors(values, palette, (0, 10), Color.white())
+    assert [colors[key] for key in (2, 5, 9, 20)] == [palette(0.0), Color.white(), palette(0.5), palette(1.0)]
+    assert map_vertex_colors({2: 12, 5: 12}, palette, None, None)[2] == palette(0.5)
+    with pytest.raises(ValueError, match="minimum below the maximum"):
+        map_vertex_colors(values, palette, (0, 0), None)
 
 
 def test_mesh_conversion_keeps_occurrence_placement_and_visibility():

@@ -4,11 +4,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
+from typing import cast
 from uuid import UUID
 
+from compas.colors import ColorDict
 from compas.data import json_dump
 from compas.scene import DimensionStyle
 from compas.scene import DistanceDimension
+from compas.scene import MeshObject
 from compas.scene import PointAnchor
 from compas.scene import Scene
 from compas.scene import SceneAnnotation
@@ -25,10 +28,13 @@ from .editor import InsertData
 from .editor import InsertObjects
 from .editor import SceneDocument
 from .editor.annotation_commands import AddAnnotation
+from .editor.mesh_vertex_colors import SetMeshVertexColors
 from .extensions import ExtensionRegistry
 from .extensions import Sidebar
 from .extensions import ViewerExtension
 from .interaction import View
+from .mesh_colormap import map_vertex_colors
+from .mesh_colormap import vertex_scalars
 from .persistence import SceneFileStore
 from .persistence import export_scene
 from .rendering import ScenePresenter
@@ -41,10 +47,13 @@ if TYPE_CHECKING:
     from PySide6.QtCore import SignalInstance
     from PySide6.QtWidgets import QMainWindow
 
+    from compas.colors import ColorMap
+    from compas.colors.colormap import ColorMapName
     from compas.data import Data
     from compas.scene import SceneObject
 
     from .interaction import CameraSettings
+    from .mesh_colormap import VertexSource
     from .rendering.snap_query import WorldPoint
 
 
@@ -813,6 +822,52 @@ class Viewer:
             return self._scene_renderer.supports(get_sceneobject_cls(item))
         except SceneObjectNotRegisteredError:
             return False
+
+    def color_mesh_vertices(
+        self,
+        mesh: MeshObject | UUID,
+        source: "VertexSource",
+        *,
+        colormap: "ColorMapName | ColorMap" = "viridis",
+        value_range: tuple[float, float] | None = None,
+    ) -> bool:
+        """Color a mesh's vertices and faces from scalar vertex data as one undoable edit.
+
+        Parameters
+        ----------
+        mesh
+            A mesh occurrence in the working scene or its GUID.
+        source
+            A numeric vertex attribute name or a callable receiving a vertex key.
+            Missing and non-finite values use the default vertex color.
+        colormap
+            A built-in map name or a COMPAS `ColorMap` instance.
+        value_range
+            Fixed minimum and maximum for the map. By default the finite data sets
+            the bounds. An automatic constant range uses the midpoint color.
+
+        Returns
+        -------
+        bool
+            Whether the authored colors or face interpolation changed.
+
+        Examples
+        --------
+        With a mesh occurrence in the Viewer, map a stored attribute or compute
+        a value from each vertex key.
+
+        >>> viewer.color_mesh_vertices(occurrence, "temperature", colormap="plasma")  # doctest: +SKIP
+        >>> viewer.color_mesh_vertices(occurrence, lambda key: occurrence.mesh.vertex_coordinates(key)[2])  # doctest: +SKIP
+
+        """
+        occurrence = self.scene.object(mesh.guid if isinstance(mesh, MeshObject) else mesh)
+        if not isinstance(occurrence, MeshObject):
+            raise TypeError("Vertex colormaps require a mesh scene object.")
+        values = vertex_scalars(occurrence.mesh, source)
+        vertex_color = cast(ColorDict, occurrence.vertex_color)
+        default = getattr(vertex_color, "default_override", vertex_color.default)
+        colors = map_vertex_colors(values, colormap, value_range, default)
+        return self.editor.execute(SetMeshVertexColors(occurrence.guid, colors, True), label="Color mesh by vertex data")
 
     def run_action(self, action_id: str) -> None:
         """Run a registered action, including actions without a UI control.

@@ -23,6 +23,8 @@ from ..editor import MoveObjects
 from ..editor import RenameObject
 from ..extensions import Action
 from ..extensions import ExtensionRegistry
+from .mesh_colormap_dialog import selected_mesh
+from .mesh_colormap_dialog import show_mesh_colormap
 from .object_settings import ObjectSettings
 from .transformation_settings import TransformationSettings
 
@@ -91,6 +93,7 @@ def register_scene_sidebar_actions(registry: ExtensionRegistry) -> tuple[str, ..
         Action("viewer.expand_scene_tree", "Expand All", partial(_set_tree_expanded, True)),
         Action("viewer.collapse_scene_tree", "Collapse All", partial(_set_tree_expanded, False)),
         Action("viewer.object_settings", "Edit Object Settings…", _show_object_settings, enabled=lambda viewer: bool(viewer.selected_object_guids)),
+        Action("viewer.mesh_colormap", "Color Mesh by Vertex Data…", show_mesh_colormap, enabled=lambda viewer: selected_mesh(viewer) is not None),
         Action(
             "viewer.edit_transformation_matrix",
             "Edit Transformation Matrix…",

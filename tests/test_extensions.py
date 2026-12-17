@@ -28,6 +28,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
         "viewer.expand_scene_tree",
         "viewer.collapse_scene_tree",
         "viewer.object_settings",
+        "viewer.mesh_colormap",
         "viewer.edit_transformation_matrix",
         "viewer.reset_transformation",
     )
