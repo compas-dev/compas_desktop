@@ -15,7 +15,7 @@ See [Installation](docs/getting-started/installation.md), [First Steps](docs/get
 
 ## Documentation
 
-Read the [user guide and API reference](docs/index.md), the [Customisation guide](docs/customisation/index.md), or the [architecture guide](docs/background/architecture.md) and [diagrams](docs/background/viewer-diagrams.md).
+Read the [COMPAS Desktop documentation](https://compas.dev/compas_desktop/) for the user guide, customisation guide, architecture, and API reference.
 
 ```sh
 uv sync --locked --group docs

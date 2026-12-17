@@ -33,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes libegl1 libgl1
-      - uses: compas-dev/compas-actions/setup-python@v2
+      - uses: compas-dev/compas-actions/setup-python@v2.0.1
         with:
           python-version: ${{ matrix.python }}
           dependency-groups: dev
@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes libegl1 libgl1
-      - uses: compas-dev/compas-actions/setup-python@v2
+      - uses: compas-dev/compas-actions/setup-python@v2.0.1
         with:
           python-version: "3.12"
           dependency-groups: dev
@@ -70,7 +70,7 @@ jobs:
           uv build --out-dir "$RUNNER_TEMP/distributions"
           cd "$RUNNER_TEMP/distributions"
           sha256sum -- *.whl *.tar.gz > SHA256SUMS
-      - uses: compas-dev/compas-actions/package@v2
+      - uses: compas-dev/compas-actions/package@v2.0.1
         with:
           build: "false"
           output-directory: ${{ runner.temp }}/distributions
@@ -97,7 +97,7 @@ jobs:
           done
           cd "$RUNNER_TEMP/distributions"
           sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: viewer-prototype-distributions
           path: ${{ runner.temp }}/distributions/

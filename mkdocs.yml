@@ -1,4 +1,5 @@
 site_name: COMPAS Desktop
+site_url: https://compas.dev/compas_desktop/
 site_description: User guide, examples, and API reference for the COMPAS Desktop.
 repo_name: compas-dev/compas_desktop
 repo_url: https://github.com/compas-dev/compas_desktop
