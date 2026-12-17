@@ -1,6 +1,6 @@
 # Boundary Representations
 
-View a capped cylinder and a trimmed planar face with a circular hole. Run the example in an environment with COMPAS OCC and PythonOCC installed.
+View a capped cylinder and a trimmed planar face with a circular hole. COMPAS Desktop installs the Open CASCADE backend, and the example uses the standard COMPAS geometry API.
 
 ```sh {.example-code}
 python docs/examples/breps.py

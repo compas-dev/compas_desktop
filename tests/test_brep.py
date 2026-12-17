@@ -16,8 +16,6 @@ from compas_desktop.rendering import SceneRenderer
 
 
 def test_capped_brep_has_smooth_sides_and_sharp_rims():
-    pytest.importorskip("compas_occ")
-    pytest.importorskip("OCC.Core.BRep")
     scene = Scene()
     brep = Brep.from_cylinder(Cylinder(1, 2))
     target = scene.add(brep)
@@ -34,14 +32,12 @@ def test_capped_brep_has_smooth_sides_and_sharp_rims():
 
 
 def test_brep_archive_preserves_trimmed_topology_and_legacy_binding(tmp_path, example_viewer_call):
-    pytest.importorskip("compas_occ")
-    pytest.importorskip("OCC.Core.BRep")
     scene = example_viewer_call("breps").args[0].scene
     _, trimmed = scene.objects
     legacy = scene.add_object(GeometryObject(item=trimmed.brep, show=False))
     trimmed.show_edges = True
     trimmed.show_vertices = True
-    store = SceneFileStore(brep_backend="occ")
+    store = SceneFileStore()
     path = tmp_path / "breps.compasscene"
     store.save(SceneDocument(scene), path)
     loaded = store.load(path).scene

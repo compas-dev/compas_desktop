@@ -17,6 +17,7 @@ classifiers = [
 ]
 dependencies = [
     "compas @ git+https://github.com/compas-dev/compas.git@initiative/scene-viewer-prototype",
+    "compas_occt>=0.2.0",
     "numpy",
     "PyOpenGL",
     "PySide6",

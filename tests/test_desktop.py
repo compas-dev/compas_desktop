@@ -1440,12 +1440,10 @@ def test_native_brep_shading_trim_picking_and_reopen(application, tmp_path, exam
     """Verify shading, topology controls, and persistence in the native viewport."""
     if application.platformName() not in {"cocoa", "windows", "xcb"}:
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
-    pytest.importorskip("compas_occ")
-    pytest.importorskip("OCC.Core.BRep")
     document = example_viewer_call("breps").args[0]
     solid, trimmed = document.scene.objects
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False))
-    viewer = Viewer(document, config=config, store=SceneFileStore(brep_backend="occ"))
+    viewer = Viewer(document, config=config)
     window = viewer.window
     viewport = viewer._viewport
     window.show()

@@ -4,7 +4,7 @@ import numpy as np
 
 from compas.colors import Color
 from compas.geometry import Frame
-from compas.geometry import transform_points_numpy
+from compas.linalg import transform_points_numpy
 from compas.scene import FrameObject
 from compas.scene import PlaneObject
 from compas.scene import VectorObject

@@ -6,6 +6,7 @@ from typing import assert_type
 
 import compas_desktop
 from compas.geometry import Box
+from compas.geometry import Brep
 from compas.scene import BoxObject
 from compas.scene import Scene
 from compas_desktop import SceneDocument
@@ -34,6 +35,11 @@ def verify_installation() -> None:
     assert "void main" in shader_source("mesh.vert")
     assert "void main" in shader_source("mesh.frag")
     assert "void main" in shader_source("mesh_edge.geom")
+
+    brep = Brep.from_box(Box())
+    assert type(brep.native_brep).__module__.split(".")[0] == "compas_occt"
+    assert abs(brep.volume - 1.0) < 1e-12
+    assert len(brep.to_tessellation().triangles) == 12
 
     scene = Scene()
     occurrence = scene.add(Box(), show_vertices=True)

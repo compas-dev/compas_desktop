@@ -15,7 +15,7 @@ from compas.geometry import Sphere
 from compas.geometry import SphericalSurface
 from compas.geometry import ToroidalSurface
 from compas.geometry import Torus
-from compas.geometry import transform_points_numpy
+from compas.linalg import transform_points_numpy
 
 from .box_renderer import draw_box
 from .sampled_drawing import sampled_strokes

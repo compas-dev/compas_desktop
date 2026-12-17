@@ -677,8 +677,6 @@ def test_coarse_periodic_surfaces_draw_each_seam_once_in_the_boundary_channel(su
 
 
 def test_nurbs_surface_uses_its_rational_geometry_and_native_parameter_domains():
-    pytest.importorskip("compas_occ")
-    pytest.importorskip("OCC.Core.Geom")
     patch = NurbsSurface.from_parameters(
         [[[0, 0, 0], [1, 0, 0]], [[0, 1, 0], [1, 1, 1]]],
         [[1, 0.7], [1, 1]],
@@ -704,8 +702,6 @@ def test_nurbs_surface_uses_its_rational_geometry_and_native_parameter_domains()
 def test_parametric_curve_samples_its_domain_and_preserves_authored_channels(curve_type):
     points = [[-0.75, -0.25, 0], [0, 0.75, 0], [0.75, -0.25, 0]]
     if curve_type is NurbsCurve:
-        pytest.importorskip("compas_occ")
-        pytest.importorskip("OCC.Core.Geom")
         curve = NurbsCurve.from_parameters(points, [1, 0.5, 1], [4, 8], [3, 3], 2)
         assert curve.domain == (4.0, 8.0)
     elif curve_type is LineCurve:

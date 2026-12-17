@@ -42,10 +42,10 @@ def main() -> None:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bare", action="store_true", help="Open a viewport without window contributions.")
-    parser.add_argument("--brep-backend", help="Receiving codec for BRep items, for example occ.")
+    parser.add_argument("--brep-backend", help="Override the default receiving codec for BRep items.")
     parser.add_argument("document", nargs="?", type=Path, help="Open a .compasscene document.")
     args = parser.parse_args()
-    store = SceneFileStore(brep_backend=args.brep_backend)
+    store = SceneFileStore() if args.brep_backend is None else SceneFileStore(brep_backend=args.brep_backend)
     document = store.load(args.document) if args.document else _example_document()
     Viewer(document, store=store, document_path=args.document, extensions=() if args.bare else None).show()
 

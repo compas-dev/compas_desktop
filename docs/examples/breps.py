@@ -1,36 +1,27 @@
-"""Open a capped cylinder and a trimmed face using Open CASCADE."""
+"""Open a capped cylinder and a trimmed planar face with a circular hole."""
 
 from math import sqrt
 
-from compas_occ import brep  # pyright: ignore[reportMissingImports]
-
 from compas.geometry import Brep
-from compas.geometry import Circle
 from compas.geometry import Cylinder
 from compas.geometry import Frame
-from compas.geometry import Plane
 from compas.geometry import Translation
 from compas.scene import Scene
 from compas_desktop import SceneDocument
 from compas_desktop import Viewer
-from compas_desktop.persistence import SceneFileStore
 
 diagonal = sqrt(0.5)
 frame = Frame([0, 0, 0], [diagonal, 0, diagonal], [0, 1, 0])
 solid = Brep.from_cylinder(Cylinder(1.25, 3.6, frame=frame))
 solid.units = "mm"
-outer = brep.OCCBrepLoop.from_edges(
-    [brep.OCCBrepEdge.from_circle(Circle(1.75))],
-)
-inner = brep.OCCBrepLoop.from_edges(
-    [brep.OCCBrepEdge.from_circle(Circle(0.65))],
-)
-face = brep.OCCBrepFace.from_plane(
-    Plane.worldXY(),
-    boundary=outer,
-    holes=[inner],
-)
-trimmed = Brep(face.native_face, units="mm")
+
+# Bore a hole through a cylinder and keep its top cap at z = 0.
+outer = Brep.from_cylinder(Cylinder(1.75, 2, frame=Frame([0, 0, -1])))
+bore = Brep.from_cylinder(Cylinder(0.65, 4, frame=Frame([0, 0, -1])))
+ring = Brep.from_boolean_difference(outer, bore)
+cap = max((face for face in ring.faces if face.is_plane), key=lambda face: face.to_plane().point.z)
+trimmed = Brep.from_native(cap.native_face)
+trimmed.units = "mm"
 
 scene = Scene("Boundary representations")
 scene.add(
@@ -52,7 +43,4 @@ scene.add(
     vertex_size=9,
 )
 
-Viewer(
-    SceneDocument(scene),
-    store=SceneFileStore(brep_backend="occ"),
-).show()
+Viewer(SceneDocument(scene)).show()

@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from compas.colors import Color
 from compas.geometry import Box
-from compas.geometry import transform_points_numpy
+from compas.linalg import transform_points_numpy
 from compas.scene import BoxObject
 from compas.tolerance import TOL
 

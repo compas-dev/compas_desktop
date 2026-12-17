@@ -9,9 +9,9 @@ import numpy as np
 
 from compas.colors import ColorDict
 from compas.datastructures import Mesh
-from compas.geometry import transform_points_numpy
 from compas.geometry import triangulate_polygon
 from compas.itertools import pairwise
+from compas.linalg import transform_points_numpy
 from compas.scene import MeshObject
 from compas.scene import PolygonalSurfaceObject
 from compas.scene import PolyhedronObject

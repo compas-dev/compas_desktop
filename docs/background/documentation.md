@@ -31,7 +31,7 @@ uv run pytest
 git diff --check
 ```
 
-The tests use Qt's offscreen platform by default. On a macOS desktop, run `QT_QPA_PLATFORM=cocoa uv run pytest` to verify the visible OpenGL window. GUI-only statements in docstring examples use `# doctest: +SKIP` and describe the context in which to run them. The optional BRep example requires COMPAS OCC and PythonOCC in its execution environment.
+The tests use Qt's offscreen platform by default. On a macOS desktop, run `QT_QPA_PLATFORM=cocoa uv run pytest` to verify the visible OpenGL window. GUI-only statements in docstring examples use `# doctest: +SKIP` and describe the context in which to run them.
 
 ## Check distributions
 

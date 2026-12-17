@@ -234,7 +234,7 @@ wheels = [
 [[package]]
 name = "compas"
 version = "3.0.0"
-source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#956fcb36fc099d341fc3aeda92727239b2a6f298" }
+source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#677a3958e7c31057879ec651fce57f6cb3c4e8f4" }
 dependencies = [
     { name = "mapbox-earcut" },
     { name = "networkx" },
@@ -250,6 +250,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "compas" },
+    { name = "compas-occt" },
     { name = "numpy" },
     { name = "pyopengl" },
     { name = "pyside6" },
@@ -273,6 +274,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "compas", git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype" },
+    { name = "compas-occt", specifier = ">=0.2.0" },
     { name = "numpy" },
     { name = "pyopengl" },
     { name = "pyside6" },
@@ -291,6 +293,22 @@ docs = [
     { name = "mkdocs-material", specifier = ">=9.5" },
     { name = "mkdocstrings", specifier = ">=1" },
     { name = "mkdocstrings-python", specifier = ">=2" },
+]
+
+[[package]]
+name = "compas-occt"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "compas" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a4/e2/28ba3ce18a8bae512c5e3c409af573c7542a00919327b7ab6db380c82822/compas_occt-0.2.0.tar.gz", hash = "sha256:52e75ba0da0a340986cc6f297f7186a250b16068272df15f55d5d8380d6a2834", size = 6317725, upload-time = "2026-12-10T18:43:14.668Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/88/dd5632ccac7b5ddd90f756d433a489e1d098b4a72338bbcc85e3ff3ea816/compas_occt-0.2.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:fab0146b6c57ce29e3b8d2e4e409f7e6d2db72169746b30426ed74db7cadb1d1", size = 14556789, upload-time = "2026-12-10T18:43:03.951Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/e1/3ac3cb8e1cad18fa3ff73add569bebc03b0adbfabdc21a8998f20a8c40f3/compas_occt-0.2.0-cp312-abi3-macosx_11_0_x86_64.whl", hash = "sha256:89270f88c5b1d504d87f3afe626007eb95434a3a1cc089572b45bbf7a0c7875b", size = 15960283, upload-time = "2026-12-10T18:43:06.765Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/4e/7414f175f83259cd3a9d6d5400bae26dc60e68b76623cc240744275c9ba2/compas_occt-0.2.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:485ea3070c4b6e094b715efd47cbb5484cc9d9c558bfc777c7bf0902c4027d21", size = 19890297, upload-time = "2026-12-10T18:43:09.471Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/da/114a6667c85da111f42ffa565ebf6e532b46398ea743d6eac66907683551/compas_occt-0.2.0-cp312-abi3-win_amd64.whl", hash = "sha256:c5e45a78071517703500f4c2632aacdc308b48cc599b94cefdde248bd39d4440", size = 10566940, upload-time = "2026-12-10T18:43:11.911Z" },
 ]
 
 [[package]]

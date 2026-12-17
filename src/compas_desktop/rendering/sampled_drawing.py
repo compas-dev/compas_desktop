@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from compas.colors import Color
-from compas.geometry import transform_points_numpy
+from compas.linalg import transform_points_numpy
 from compas.tolerance import TOL
 
 from .scene_drawing import ComponentDrawing

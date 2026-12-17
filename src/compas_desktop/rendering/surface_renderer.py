@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from compas.colors import Color
-from compas.geometry import transform_points_numpy
+from compas.linalg import transform_points_numpy
 
 from .sampled_drawing import sampled_strokes
 from .sampled_drawing import transform_normals
