@@ -65,6 +65,7 @@ from compas_desktop.interaction import View
 from compas_desktop.mesh_colormap import map_vertex_colors
 from compas_desktop.mesh_colormap import numeric_vertex_attributes
 from compas_desktop.mesh_colormap import vertex_scalars
+from compas_desktop.rendering import ComponentDrawing
 from compas_desktop.rendering import MeshRenderer
 from compas_desktop.rendering import ObjectDrawing
 from compas_desktop.rendering import Primitive
@@ -336,6 +337,27 @@ def test_window_picking_filters_distant_batches_and_keeps_wide_and_near_clipped_
     monkeypatch.setattr(WindowPicker, "matches", count_match)
     assert drawing.pick_window(matrix, (60, 55), (45, 45), 100, 100) == (near.guid, wide.guid)
     assert len(tested) == 2
+
+
+def test_click_filter_keeps_marker_width_and_nearby_line_endpoints(monkeypatch):
+    """Filter a distant batch while preserving marker hits and thin-line fallback."""
+    scene = Scene()
+    stroke = scene.add(Line([-0.1, 0, 0], [0.5, 0, 0]), stroke_width=1)
+    marker = scene.add(Point(-0.4, 0.4, 0), point_size=20)
+    scene.add(Line([-0.8, -0.8, 0], [0.8, -0.8, 0]))
+    drawing = SceneRenderer().draw(scene)
+    matrix = np.eye(4, dtype=np.float32)
+    exact_hit = ComponentDrawing._pick_hit
+    tested = set()
+
+    def record_hit(batch, *args):
+        tested.add(batch.guid)
+        return exact_hit(batch, *args)
+
+    monkeypatch.setattr(ComponentDrawing, "_pick_hit", record_hit)
+    assert drawing.pick(matrix, 77, 50, 100, 100) == stroke.guid
+    assert drawing.pick(matrix, 39, 34, 100, 100) == marker.guid
+    assert tested == {stroke.guid, marker.guid}
 
 
 def test_mesh_drawing_uses_independent_component_sets_and_colors():

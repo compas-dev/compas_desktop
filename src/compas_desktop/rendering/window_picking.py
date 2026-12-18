@@ -1,6 +1,7 @@
 """Test projected scene primitives against a selection rectangle."""
 
 from collections.abc import Iterator
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
 
@@ -38,15 +39,15 @@ class WindowPicker:
     bounds: tuple[tuple[float, float], tuple[float, float]]
     crossing: bool
 
-    def overlaps_bounds(self, minimum: NDArray[np.float32], maximum: NDArray[np.float32], padding: NDArray[np.float64]) -> NDArray[np.bool_]:
-        """Identify world-space boxes that may overlap the selection window.
+    def overlaps_batches(self, positions: Sequence[NDArray[np.float32]], padding: NDArray[np.float64]) -> NDArray[np.bool_]:
+        """Find the batches whose projected bounds may overlap the selection window.
 
         Parameters
         ----------
-        minimum, maximum
-            Opposite corners of each box.
+        positions
+            Nonempty world-space XYZ arrays, one per batch.
         padding
-            Logical pixel radius of the largest possible stroke or marker per box.
+            Additional logical pixel radius for each batch.
 
         Returns
         -------
@@ -56,11 +57,13 @@ class WindowPicker:
         Examples
         --------
         >>> picker = WindowPicker(np.eye(4, dtype=np.float32), (100, 100), ((40, 40), (60, 60)), True)
-        >>> minimum = np.array([[0.0, 0.0, 0.0], [0.8, 0.8, 0.0]], dtype=np.float32)
-        >>> picker.overlaps_bounds(minimum, minimum + 0.1, np.zeros(2)).tolist()
+        >>> positions = np.array([[[0.0, 0.0, 0.0]], [[0.8, 0.8, 0.0]]], dtype=np.float32)
+        >>> picker.overlaps_batches(list(positions), np.zeros(2)).tolist()
         [True, False]
 
         """
+        minimum = np.array([batch.min(axis=0) for batch in positions])
+        maximum = np.array([batch.max(axis=0) for batch in positions])
         corners = np.where(_BOX_CORNERS, maximum[:, None, :], minimum[:, None, :])
         homogeneous = np.concatenate((corners, np.ones((*corners.shape[:2], 1))), axis=2)
         clip = homogeneous @ self.matrix.T

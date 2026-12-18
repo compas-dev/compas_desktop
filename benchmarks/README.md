@@ -47,3 +47,18 @@ The native `shared-edges` workload used 12 releases per rectangle size and Core 
 | ---: | ---: | ---: |
 | 49 | 93 → 82 | 21 → 7 |
 | 3717 | 3164 → 682 | 2666 → 177 |
+
+## Click picking
+
+Click picking uses the same projected bounds as rectangle selection to skip distant component batches. The filter allows for the marker or stroke width and the four-pixel fallback distance around thin lines. The exact depth tests still decide which occurrence wins.
+
+On the shared edged scene, 12 matched clicks at an 829 × 773 framebuffer gave a query p95 of 415 → 28 ms and a full click p95 of 421 → 34 ms after the sidebar checkpoint. The four standard workloads also ran at this framebuffer size with 20 clicks each.
+
+| Workload | Click query p95 (ms) | Full click p95 (ms) |
+| --- | ---: | ---: |
+| 500,000 triangles | 66 | 85 |
+| 5,000 shared boxes, faces only | 8 | 13 |
+| 5,000 shared boxes with edges | 29 | 34 |
+| 5,000 unique boxes with edges | 29 | 34 |
+
+In the wide-window workload, the exact rectangle query remains the largest cost. That window selected 3717 of the 5000 boxes.

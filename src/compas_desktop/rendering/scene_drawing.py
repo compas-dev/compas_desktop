@@ -357,6 +357,8 @@ class SceneDrawing:
     def pick(self, matrix: NDArray[np.float32], x: float, y: float, width: int, height: int) -> UUID | None:
         """Pick visible faces, fills, and components before looking for a nearby line.
 
+        Projected bounds filter component batches before exact depth and distance tests.
+
         Parameters
         ----------
         matrix
@@ -397,7 +399,18 @@ class SceneDrawing:
         guid, depth = self._pick_triangle(matrix, *screen)
         priority = 0
         nearby_guid, nearby_distance = None, np.inf
-        for component in self.components:
+        components = [batch for batch in self.components if len(batch.rows)]
+        if len(components) > 1:
+            picker = WindowPicker(matrix, (width, height), ((x, y), (x, y)), crossing=True)
+            padding = np.array(
+                [
+                    max(abs(batch.size) / 2 if batch.primitive is not Primitive.TRIANGLES else 0.0, _LINE_PICK_RADIUS if batch.primitive is Primitive.LINES else 0.0)
+                    for batch in components
+                ]
+            )
+            overlaps = picker.overlaps_batches([batch.rows[:, :3] for batch in components], padding)
+            components = [batch for batch, overlap in zip(components, overlaps, strict=True) if overlap]
+        for component in components:
             candidate, line_distance = component._pick_hit(matrix, screen, viewport)
             candidate_priority = {Primitive.TRIANGLES: 0, Primitive.LINES: 1, Primitive.POINTS: 2}[component.primitive]
             if np.isfinite(candidate) and (candidate < depth - 1e-7 or (candidate <= depth + 1e-7 and candidate_priority >= priority)):
@@ -544,10 +557,8 @@ class SceneDrawing:
         heads = self.arrowheads(matrix, (width, height))
         candidates = None
         if len(batches) > 1:
-            minimum = np.array([positions.min(axis=0) for _, positions, *_ in batches])
-            maximum = np.array([positions.max(axis=0) for _, positions, *_ in batches])
             padding = np.array([abs(size) / 2 if size is not None else 0.0 for _, _, _, size, _, _ in batches])
-            overlaps = picker.overlaps_bounds(minimum, maximum, padding)
+            overlaps = picker.overlaps_batches([batch[1] for batch in batches], padding)
             candidates = {batch[0] for batch, overlap in zip(batches, overlaps, strict=True) if overlap}
             candidates.update(head.guid for head in heads)
             candidates.update(batch.guid for batch in self.splats)
