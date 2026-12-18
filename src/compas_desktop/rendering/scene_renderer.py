@@ -242,6 +242,8 @@ class SceneRenderer:
     ) -> SceneDrawing | None:
         """Update affected world-space geometry while preserving its packed layout.
 
+        Reuse component ranges only when their shape, draw state, and support offsets agree.
+
         Parameters
         ----------
         scene
@@ -293,12 +295,7 @@ class SceneRenderer:
             if (len(channels), len(points), len(anchor), len(line)) != (len(layout.components), len(layout.snap_points), len(layout.anchors), len(layout.anchor_lines)):
                 return None
             for index, batch in zip(layout.components, channels, strict=True):
-                previous = components[index]
-                if batch.rows.shape != previous.rows.shape or replace(batch, rows=previous.rows) != previous:
-                    return None
-                offsets = batch.edge_surfaces.offsets if batch.edge_surfaces is not None else ()
-                previous_offsets = previous.edge_surfaces.offsets if previous.edge_surfaces is not None else ()
-                if offsets != previous_offsets:
+                if not batch.has_same_layout(components[index]):
                     return None
                 components[index] = batch
             snap_points[layout.snap_points.start : layout.snap_points.stop] = points

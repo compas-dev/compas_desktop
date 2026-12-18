@@ -97,6 +97,46 @@ class ComponentDrawing:
     round_caps: bool = False
     edge_surfaces: "EdgeSurfaces | None" = field(default=None, compare=False, repr=False)
 
+    def has_same_layout(self, other: "ComponentDrawing") -> bool:
+        """Check whether a batch can reuse the same buffer ranges and draw state.
+
+        Parameters
+        ----------
+        other
+            The batch whose layout is being compared.
+
+        Returns
+        -------
+        bool
+            Whether the layouts agree, independent of vertex and support point values.
+
+        Examples
+        --------
+        >>> batch = ComponentDrawing(UUID(int=1), Primitive.POINTS, np.zeros((2, 6), dtype=np.float32), 6.0)
+        >>> batch.has_same_layout(replace(batch, rows=np.ones_like(batch.rows)))
+        True
+        >>> batch.has_same_layout(replace(batch, size=8.0))
+        False
+        >>> batch.has_same_layout(replace(batch, rows=batch.rows[:1]))
+        False
+
+        """
+        offsets = self.edge_surfaces.offsets if self.edge_surfaces is not None else ()
+        other_offsets = other.edge_surfaces.offsets if other.edge_surfaces is not None else ()
+        return (
+            type(self) is type(other)
+            and self.rows.shape == other.rows.shape
+            and self.guid == other.guid
+            and self.primitive == other.primitive
+            and self.size == other.size
+            and self.arrowhead == other.arrowhead
+            and self.vertex_keys == other.vertex_keys
+            and self.snap_enabled == other.snap_enabled
+            and self.round_points == other.round_points
+            and self.round_caps == other.round_caps
+            and offsets == other_offsets
+        )
+
     def pick_depth(self, matrix: VertexRows, screen: NDArray[np.float64], viewport: NDArray[np.float64]) -> float:
         """Return the closest projected depth of a direct hit, or infinity.
 
