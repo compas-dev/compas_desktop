@@ -72,6 +72,7 @@ from compas_desktop.rendering import ScenePresenter
 from compas_desktop.rendering import SceneRenderer
 from compas_desktop.rendering.scene_colors import channel_color
 from compas_desktop.rendering.viewport_helpers import grid_vertices
+from compas_desktop.rendering.window_picking import WindowPicker
 from compas_desktop.theme import LIGHT_THEME
 
 
@@ -315,6 +316,26 @@ def test_window_picking_clips_strokes_and_faces_at_the_camera_depth_limits():
     assert set(drawing.pick_window(matrix, (67, 76), (55, 37), 100, 100)) == {stroke.guid, face.guid}
     assert drawing.pick_window(matrix, (55, 51), (65, 52), 100, 100) == ()
     assert set(drawing.pick_window(matrix, (65, 52), (55, 51), 100, 100)) == {stroke.guid, face.guid}
+
+
+def test_window_picking_filters_distant_batches_and_keeps_wide_and_near_clipped_strokes(monkeypatch):
+    """Keep pixel-width and depth-clipped hits while filtering a distant stroke."""
+    scene = Scene()
+    near = scene.add(Line([0, 0, -1], [0.1, 0, 1]))
+    wide = scene.add(Line([0.32, -0.2, 1], [0.32, 0.2, 1]), stroke_width=16)
+    scene.add(Line([0.7, -0.2, 1], [0.7, 0.2, 1]), stroke_width=2)
+    drawing = SceneRenderer().draw(scene)
+    matrix = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 1, 0]], dtype=np.float32)
+    exact_matches = WindowPicker.matches
+    tested = []
+
+    def count_match(picker, positions, count, **kwargs):
+        tested.append(positions)
+        return exact_matches(picker, positions, count, **kwargs)
+
+    monkeypatch.setattr(WindowPicker, "matches", count_match)
+    assert drawing.pick_window(matrix, (60, 55), (45, 45), 100, 100) == (near.guid, wide.guid)
+    assert len(tested) == 2
 
 
 def test_mesh_drawing_uses_independent_component_sets_and_colors():

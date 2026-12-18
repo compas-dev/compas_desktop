@@ -540,12 +540,26 @@ class SceneDrawing:
             (batch.guid, batch.rows[:, :3], int(batch.primitive), None if batch.primitive is Primitive.TRIANGLES else batch.size, batch.round_points, batch.round_caps)
             for batch in self.components
         )
+        batches = [batch for batch in chain(faces, components) if len(batch[1])]
+        heads = self.arrowheads(matrix, (width, height))
+        candidates = None
+        if len(batches) > 1:
+            minimum = np.array([positions.min(axis=0) for _, positions, *_ in batches])
+            maximum = np.array([positions.max(axis=0) for _, positions, *_ in batches])
+            padding = np.array([abs(size) / 2 if size is not None else 0.0 for _, _, _, size, _, _ in batches])
+            overlaps = picker.overlaps_bounds(minimum, maximum, padding)
+            candidates = {batch[0] for batch, overlap in zip(batches, overlaps, strict=True) if overlap}
+            candidates.update(head.guid for head in heads)
+            candidates.update(batch.guid for batch in self.splats)
         matches: dict[UUID, list[bool]] = {}
-        for guid, positions, count, size, round_points, round_caps in chain(faces, components):
+        # Keep every batch of a candidate occurrence so its exact contour and selection order are preserved.
+        for guid, positions, count, size, round_points, round_caps in batches:
+            if candidates is not None and guid not in candidates:
+                continue
             match = picker.matches(positions, count, size=size, round_points=round_points, round_caps=round_caps)
             if match is not None:
                 matches.setdefault(guid, []).append(match)
-        for head in self.arrowheads(matrix, (width, height)):
+        for head in heads:
             matches.setdefault(head.guid, []).append(picker.matches_polygon(head.polygon))
         for batch in self.splats:
             match = batch.matches_window(matrix, (width, height), lower, upper, crossing=picker.crossing)

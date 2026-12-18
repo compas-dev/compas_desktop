@@ -2,9 +2,12 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import product
 
 import numpy as np
 from numpy.typing import NDArray
+
+_BOX_CORNERS = np.array(list(product((False, True), repeat=3)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,42 @@ class WindowPicker:
     viewport: tuple[int, int]
     bounds: tuple[tuple[float, float], tuple[float, float]]
     crossing: bool
+
+    def overlaps_bounds(self, minimum: NDArray[np.float32], maximum: NDArray[np.float32], padding: NDArray[np.float64]) -> NDArray[np.bool_]:
+        """Identify world-space boxes that may overlap the selection window.
+
+        Parameters
+        ----------
+        minimum, maximum
+            Opposite corners of each box.
+        padding
+            Logical pixel radius of the largest possible stroke or marker per box.
+
+        Returns
+        -------
+        NDArray[np.bool_]
+            Candidate flags. Boxes crossing the camera plane need exact testing.
+
+        Examples
+        --------
+        >>> picker = WindowPicker(np.eye(4, dtype=np.float32), (100, 100), ((40, 40), (60, 60)), True)
+        >>> minimum = np.array([[0.0, 0.0, 0.0], [0.8, 0.8, 0.0]], dtype=np.float32)
+        >>> picker.overlaps_bounds(minimum, minimum + 0.1, np.zeros(2)).tolist()
+        [True, False]
+
+        """
+        corners = np.where(_BOX_CORNERS, maximum[:, None, :], minimum[:, None, :])
+        homogeneous = np.concatenate((corners, np.ones((*corners.shape[:2], 1))), axis=2)
+        clip = homogeneous @ self.matrix.T
+        # With positive w, the projected corners bound the whole box, including depth-clipped geometry.
+        w = clip[..., 3:4]
+        viewport = np.asarray(self.viewport) / 2
+        screen = viewport + viewport * np.array([1, -1]) * clip[..., :2] / np.where(w > 0, w, 1.0)
+        reliable = (w > 0).all(axis=(1, 2)) & np.isfinite(screen).all(axis=(1, 2)) & np.isfinite(padding)
+        lower, upper = np.asarray(self.bounds)
+        margin = padding[:, None] + 1.0
+        overlap = ((screen.max(axis=1) >= lower - margin) & (screen.min(axis=1) <= upper + margin)).all(axis=1)
+        return ~reliable | overlap
 
     def matches(self, positions: NDArray[np.float32], count: int, *, size: float | None = None, round_points: bool = False, round_caps: bool = False) -> bool | None:
         """Test the part of a batch inside the camera's depth range.

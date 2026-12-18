@@ -9,4 +9,32 @@ Run the native Qt workloads described in the [development guide](../docs/backgro
 5. **Evaluate indexed geometry and instancing.** Compare cold load, memory, and edit costs for shared and unique items before changing the drawing representation. Retain independent occurrence placement and styling and check extensions, visibility, cuts, and snapping.
 6. **Evaluate a second backend using the same workloads.** Compare rendering and interaction after the drawing and selection costs are understood. Include clipping, export, selection, and Gaussian splats in the parity checks.
 
-The opaque stroke batching and placement update paths are implemented. The first follow-up is to measure the combined checkpoint, which also includes depth-correct strokes for indexed meshes, boxes, and volumetric meshes.
+## Rendering checkpoint
+
+The [native rerun at `8d456ea`](baselines/macos-m1-max-8d456ea.json) used Core `677a3958`, the same 1658 × 1546 framebuffer, and 4× multisampling. It covers opaque stroke batching, placement updates, and depth-correct strokes for indexed meshes, boxes, and volumetric meshes.
+
+| Workload | Draw calls | Orbit CPU p95 (ms) | Placement p95 (ms) | Rectangle release p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 500,000 triangles | 1 → 1 | 0.23 → 0.23 | 3085 → 315 | 222 → 211 |
+| 5,000 shared boxes, faces only | 1 → 1 | 0.90 → 0.89 | 4183 → 107 | 443 → 454 |
+| 5,000 shared boxes with edges | 5001 → 2 | 367.07 → 1.21 | 4154 → 115 | 703 → 721 |
+| 5,000 unique boxes with edges | 5001 → 2 | 371.99 → 1.27 | 4409 → 123 | 719 → 719 |
+
+A move uploaded 864 bytes for a faces-only box, 1824 bytes for an edged box, or 36 MB for the single large mesh. Placement edits on the large mesh still update all its vertex and normal rows.
+
+In the shared edged workload, the rectangle query took 505 ms at p95 within a 721 ms p95 release. A separate profile of one release found 10,000 calls to the exact window matcher. Object Settings, including transformation summaries, and updates to the Scene tree accounted for almost all of the time after the query. Edged click picking also took about 400 ms in the geometry query at p95.
+
+## Rectangle selection follow-up
+
+The bounds filter projects each batch's world-space bounding box, with padding for marker and stroke widths. It runs the exact selection tests for every batch of each candidate occurrence. Geometry crossing the camera plane still goes through the exact tests.
+
+The bounds filter was measured against `8d456ea` with 20 rectangle releases per workload.
+
+| Workload | Rectangle query p95 (ms) | Rectangle release p95 (ms) |
+| --- | ---: | ---: |
+| 500,000 triangles | 193 → 194 | 211 → 213 |
+| 5,000 shared boxes, faces only | 240 → 66 | 454 → 308 |
+| 5,000 shared boxes with edges | 505 → 178 | 721 → 400 |
+| 5,000 unique boxes with edges | 478 → 144 | 719 → 396 |
+
+Profile Object Settings and the Scene tree on large selections and measure boxed scenes with smaller and larger windows. Single-click picking in edged scenes remains a separate query cost.
