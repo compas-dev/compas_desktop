@@ -46,6 +46,8 @@ uv run python benchmarks/viewport.py unique-edges > unique-edges.json
 
 The mesh workload has 500,000 triangles. The collection workloads have 5,000 boxes and 60,000 triangles each. The shared cases place one Core Box repeatedly. The unique case gives each box a distinct width and its own Core item. Use `--help` for controls over workload size, window size, multisampling, and the number of trials.
 
+Use `--window-fraction` to vary the selection size. The default of `0.1` extends the rectangle from its center by 10% of the viewport width and height in each direction. The report records how many occurrences each rectangle selects.
+
 The report measures CPU time spent submitting frames during orbit and after placement edits. These measurements use the normal viewport paint path and exclude presentation and framebuffer readback. Placement edit, click, and rectangle-selection timings measure synchronous work in the Viewer, including sidebar updates. Rectangle timing starts at release. The report also records scene construction, CPU drawing preparation, upload submission, CPU selection queries, and draw calls in a separate diagnostic frame. Upload bytes count full and partial buffer transfers submitted through `glBufferData` and `glBufferSubData`. Peak process memory measures system RAM on macOS and Linux.
 
 Each timed operation records its sample count, raw timings, p50, and p95. The p50 is the median. The p95 is the duration that about 95% of observations finish within. Compare both to see whether a change improves typical response, slow interactions, or both. Repeat startup measurements in fresh processes when comparing cold loads.

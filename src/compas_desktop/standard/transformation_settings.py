@@ -209,6 +209,8 @@ def _is_affine(transform: Transformation) -> bool:
 def _components(transform: Transformation) -> _AffineComponents | None:
     """Read editable affine components when they can reconstruct the matrix.
 
+    A finite translation already has unit scale, zero shear, and zero rotation.
+
     Parameters
     ----------
     transform
@@ -224,12 +226,19 @@ def _components(transform: Transformation) -> _AffineComponents | None:
     >>> from compas.geometry import Scale
     >>> _components(Scale.from_factors([1, 2, 3]))[0]
     (1.0, 2.0, 3.0)
+    >>> from compas.geometry import Translation
+    >>> _components(Translation.from_vector([3, 2, 1]))
+    ((1.0, 1.0, 1.0), [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
 
     """
     if not _is_affine(transform):
         return None
+    rows = transform.matrix
+    linear = (tuple(rows[0][:3]), tuple(rows[1][:3]), tuple(rows[2][:3]))
+    if linear == ((1, 0, 0), (0, 1, 0), (0, 0, 1)) and all(isfinite(row[3]) for row in rows[:3]):
+        return (1.0, 1.0, 1.0), [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
     try:
-        scale, shear, angles, translation, _ = decompose_matrix(transform.matrix)
+        scale, shear, angles, translation, _ = decompose_matrix(rows)
         sx, sy, sz = map(float, scale)
         factors = (sx, sy, sz)
         shear = list(map(float, shear))

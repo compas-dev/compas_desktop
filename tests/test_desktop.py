@@ -391,7 +391,7 @@ def test_scene_tree_keeps_hierarchy_selection_and_expansion():
     group = scene.add_group("Building")
     branch = scene.add_group("Floor", parent=group)
     child = branch.add(meshes, name="Inside")
-    scene.add(meshes, name="Outside")
+    outside = scene.add(meshes, name="Outside")
     viewer = Viewer(SceneDocument(scene))
     try:
         tree = viewer.window.findChild(QTreeWidget, "viewerSceneTree")
@@ -419,6 +419,13 @@ def test_scene_tree_keeps_hierarchy_selection_and_expansion():
         assert tree.currentItem() is new_branch.child(0)
         assert viewer.selected_object_guid == child.guid
         assert tree.topLevelItem(0).child(1).text(0) == "New sibling"
+
+        viewer.select_objects((outside.guid, child.guid))
+        assert tree.currentItem() is tree.topLevelItem(1)
+        assert set(tree.selectedItems()) == {tree.topLevelItem(1), new_branch.child(0)}
+        viewer.select_objects(())
+        assert tree.currentItem() is None
+        assert not tree.selectedItems()
     finally:
         viewer.window.close()
 

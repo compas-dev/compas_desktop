@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from PySide6.QtCore import QEvent
+from PySide6.QtCore import QItemSelection
 from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtCore import QSize
@@ -228,7 +229,7 @@ class _SceneTree(SidebarTree):
 
     @Slot()
     def _sync_selection(self, *, reveal: bool = True) -> None:
-        """Match the tree's selected rows to the Viewer selection.
+        """Replace the tree selection in one Qt operation and reveal its current row.
 
         Parameters
         ----------
@@ -240,14 +241,19 @@ class _SceneTree(SidebarTree):
         >>> tree._sync_selection(reveal=False)  # doctest: +SKIP
 
         """
-        selected = set(self._viewer.selected_object_guids)
-        guid = self._viewer.selected_object_guid
-        current = self._items.get(guid) if guid is not None else None
+        selected = self._viewer.selected_object_guids
+        current = self._items.get(selected[0]) if selected else None
+        rows = QItemSelection()
+        for guid in selected:
+            item = self._items.get(guid)
+            if item is not None:
+                index = self.indexFromItem(item)
+                rows.select(index, index)
+        model = self.selectionModel()
         with QSignalBlocker(self):
-            for guid, item in self._items.items():
-                item.setSelected(guid in selected)
+            model.select(rows, QItemSelectionModel.SelectionFlag.ClearAndSelect)
             if current is None:
-                self.selectionModel().clearCurrentIndex()
+                model.clearCurrentIndex()
             else:
                 self.setCurrentItem(current, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
                 if reveal:

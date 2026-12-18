@@ -68,6 +68,8 @@ class BenchmarkConfig:
         Initial window size in logical pixels.
     msaa
         Requested multisampling count.
+    window_fraction
+        Half the selection rectangle's size as a fraction of each viewport dimension.
 
     Examples
     --------
@@ -84,6 +86,7 @@ class BenchmarkConfig:
     width: int = 1200
     height: int = 800
     msaa: int = 4
+    window_fraction: float = 0.1
 
 
 def make_scene(config: BenchmarkConfig) -> tuple[Scene, SceneObject]:
@@ -397,8 +400,11 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
             clip = matrix @ world
             x, y = clip[:2] / clip[3]
             click = QPoint(round((x + 1) * width / 2), round((1 - y) * height / 2))
-            lower = click - QPoint(width // 10, height // 10)
-            upper = click + QPoint(width // 10, height // 10)
+            offset = QPoint(max(1, int(width * config.window_fraction)), max(1, int(height * config.window_fraction)))
+            lower = QPoint(max(0, click.x() - offset.x()), max(0, click.y() - offset.y()))
+            upper = QPoint(min(width - 1, click.x() + offset.x()), min(height - 1, click.y() + offset.y()))
+            if (upper - lower).manhattanLength() < QApplication.startDragDistance():
+                raise ValueError("The rectangle is too small for Qt to recognize a drag. Increase the window fraction.")
             timed_click = timed(lambda: QTest.mouseClick(viewport, left_button, pos=click), timings["click"])
             timed_release = timed(lambda: QTest.mouseRelease(viewport, left_button, pos=lower), timings["rectangle"])
             for _ in range(config.trials):
@@ -408,6 +414,7 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
                 QApplication.processEvents()
                 viewer.select_objects(())
                 QApplication.processEvents()
+            rectangle_counts = []
             for _ in range(config.trials):
                 QTest.mousePress(viewport, left_button, pos=upper)
                 QTest.mouseMove(viewport, lower)
@@ -415,6 +422,7 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
                 timed_release()
                 if target.guid not in viewer.selected_object_guids:
                     raise RuntimeError("The benchmark's crossing window missed its target.")
+                rectangle_counts.append(len(viewer.selected_object_guids))
                 QApplication.processEvents()
                 viewer.select_objects(())
                 QApplication.processEvents()
@@ -456,6 +464,7 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
             "upload_cpu": round(startup_upload_ms, 3),
         },
         "timings_ms": measurements,
+        "rectangle_selected_objects": rectangle_counts,
         "draw_calls_per_frame": draw_calls,
         "buffer_upload_bytes": {"startup": startup_upload_bytes, "during_orbit": orbit_upload_bytes, "per_move": edit_upload_bytes},
         "peak_process_rss_bytes": peak_rss_bytes,
@@ -482,9 +491,12 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=1200)
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--msaa", type=int, choices=(0, 2, 4, 8), default=4)
+    parser.add_argument("--window-fraction", type=float, default=0.1, help="Half the rectangle size relative to each viewport dimension.")
     args = parser.parse_args()
     if min(args.grid_size, args.boxes, args.trials, args.edits, args.width, args.height) < 1:
         parser.error("Geometry counts, sample counts, and window dimensions must be positive.")
+    if not 0 < args.window_fraction <= 0.5:
+        parser.error("The window fraction must be greater than zero and at most 0.5.")
     print(json.dumps(benchmark(BenchmarkConfig(**vars(args))), indent=2))
 
 

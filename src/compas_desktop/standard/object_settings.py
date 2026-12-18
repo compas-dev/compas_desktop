@@ -92,6 +92,8 @@ class ObjectSettings(QWidget):
     def refresh(self) -> None:
         """Resolve common display fields and refresh the mesh colormap control.
 
+        Read editable field declarations once per occurrence class.
+
         Examples
         --------
         >>> panel.refresh()  # doctest: +SKIP
@@ -101,16 +103,18 @@ class ObjectSettings(QWidget):
         if objects != self._selected:
             self._show_error("")
         self._selected = objects
-        editable = [obj.editable_attributes() for obj in objects]
+        object_types = tuple(type(obj) for obj in objects)
+        classes = dict.fromkeys(object_types)
+        editable = {cls: cls.editable_attributes() for cls in classes}
         has_splats = any(isinstance(obj.item, GaussianSplats) for obj in objects)
         excluded = {"transformation", "color"} if has_splats else {"transformation"}
-        state_types = [{field.attribute: field.value_type for fields in obj.scene_state_fields().values() for field in fields} for obj in objects]
+        state_types = {cls: {field.attribute: field.value_type for fields in cls.scene_state_fields().values() for field in fields} for cls in classes}
         schema: dict[str, FieldKind] = {}
         values: dict[str, list[object]] = {}
-        for name in editable[0] if editable else ():
-            if name not in excluded and all(name in attributes for attributes in editable):
+        for name in next(iter(editable.values()), ()):
+            if name not in excluded and all(name in attributes for attributes in editable.values()):
                 values[name] = [getattr(obj, name) for obj in objects]
-                kinds: set[FieldKind] = {field_kind(value, fields.get(name, object)) for value, fields in zip(values[name], state_types)}
+                kinds: set[FieldKind] = {field_kind(value, state_types[cls].get(name, object)) for value, cls in zip(values[name], object_types, strict=True)}
                 schema[name] = kinds.pop() if len(kinds) == 1 else "readonly"
         if schema != {name: field.kind for name, field in self._fields.items()}:
             self._rebuild_fields(schema)

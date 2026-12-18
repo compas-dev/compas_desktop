@@ -37,4 +37,13 @@ The bounds filter was measured against `8d456ea` with 20 rectangle releases per 
 | 5,000 shared boxes with edges | 505 → 178 | 721 → 400 |
 | 5,000 unique boxes with edges | 478 → 144 | 719 → 396 |
 
-Profile Object Settings and the Scene tree on large selections and measure boxed scenes with smaller and larger windows. Single-click picking in edged scenes remains a separate query cost.
+## Sidebar selection
+
+The Scene tree submits the selected rows to Qt together. Object Settings reads editable field declarations once per selected class and computes the unit scale and zero rotation directly for pure translations.
+
+The native `shared-edges` workload used 12 releases per rectangle size and Core `677a3958`. The time after querying is measured by subtracting the query duration from its corresponding release sample. Each before-and-after pair used the same framebuffer size.
+
+| Selected objects | Rectangle release p95 (ms) | After the query p95 (ms) |
+| ---: | ---: | ---: |
+| 49 | 93 → 82 | 21 → 7 |
+| 3717 | 3164 → 682 | 2666 → 177 |
