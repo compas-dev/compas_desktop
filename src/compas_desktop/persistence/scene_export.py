@@ -1,6 +1,8 @@
 """Export Core scenes as lossless JSON or graphics exchange files."""
 
 from collections.abc import Iterable
+from json import dumps
+from json import loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -9,14 +11,17 @@ from uuid import UUID
 import numpy as np
 
 from compas.data import Data
+from compas.data import DecoderError
 from compas.data import json_dump
 from compas.data import json_load
+from compas.data import json_loads
 from compas.scene import Scene
 
 from ..editor.scene_objects import selected_roots
 from ..rendering import SceneRenderer
 from .gltf_export import write_scene_gltf
 from .scene_file_store import _check_bindings
+from .scene_file_store import _migrate_legacy_scene
 from .usd_export import write_scene_usd
 
 if TYPE_CHECKING:
@@ -89,6 +94,8 @@ def export_scene(scene: Scene, path: Path, *, selection: Iterable[UUID] | None =
 def load_scene_json(path: Path) -> Scene:
     """Read an exported COMPAS Scene JSON file and restore its bindings.
 
+    Migrate older scene settings before resolving their saved item references.
+
     Parameters
     ----------
     path
@@ -109,7 +116,22 @@ def load_scene_json(path: Path) -> Scene:
     'Assembly'
 
     """
-    data = json_load(path)
+    try:
+        data = json_load(path)
+    except (DecoderError, KeyError, TypeError, ValueError):
+        raw = loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise
+        items = json_loads(dumps(raw.get("items")))
+        if not isinstance(items, list) or not all(isinstance(item, Data) for item in items):
+            raise TypeError("Expected a list of bound COMPAS items.")
+        item_store = {item.guid: item for item in items}
+        if len(item_store) != len(items):
+            raise ValueError("Duplicate item GUID in the scene export.")
+        migrated = _migrate_legacy_scene(raw.get("scene"), item_store)
+        if migrated is None:
+            raise
+        data = {"scene": migrated, "items": items}
     if not isinstance(data, dict) or not isinstance(data.get("scene"), Scene):
         raise TypeError("Expected an exported COMPAS Scene JSON file.")
     scene = data["scene"]

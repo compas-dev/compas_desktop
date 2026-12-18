@@ -15,7 +15,7 @@ from compas.geometry import Sphere
 from compas.geometry import SphericalSurface
 from compas.geometry import ToroidalSurface
 from compas.geometry import Torus
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 
 from .box_renderer import draw_box
 from .sampled_drawing import sampled_strokes
@@ -63,7 +63,7 @@ def draw_shape(target: "ShapeObject") -> ObjectDrawing:
     if target.show_fill and (tessellation := _shape_tessellation(shape, nu, nv)) is not None and len(tessellation.triangles):
         vertices = np.asarray(tessellation.vertices, dtype=np.float64)
         indices = np.asarray(tessellation.triangles, dtype=np.intp)
-        corners = transform_points_numpy(vertices, transformation)[indices.ravel()]
+        corners = transform_points(vertices, transformation, use_numpy=True)[indices.ravel()]
         color = target.color or Color.white()
         faces = np.column_stack((corners, np.broadcast_to(color.rgb, corners.shape))).astype(np.float32)
         if tessellation.vertex_normals is not None:

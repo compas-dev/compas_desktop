@@ -6,7 +6,7 @@ import numpy as np
 
 from compas.colors import Color
 from compas.geometry import Point
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import ArcObject
 from compas.scene import CurveObject
 from compas.scene import HyperbolaObject
@@ -52,7 +52,7 @@ def stroke_component(target: SceneObject, points: Iterable[Point], width: float,
     (2, 6)
 
     """
-    positions = transform_points_numpy([tuple(point) for point in points], target.worldtransformation)
+    positions = transform_points([tuple(point) for point in points], target.worldtransformation, use_numpy=True)
     segments = np.stack((positions[:-1], positions[1:]), axis=1).reshape(-1, 3)
     color = color or target.color or Color.white()
     rows = np.column_stack((segments, np.broadcast_to(color.rgb, segments.shape))).astype(np.float32)

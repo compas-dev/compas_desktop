@@ -5,11 +5,10 @@ from math import dist
 from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import NDArray
 
 from compas.colors import Color
 from compas.geometry import Box
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import BoxObject
 from compas.tolerance import TOL
 
@@ -23,6 +22,7 @@ from .scene_drawing import Primitive
 if TYPE_CHECKING:
     from compas.geometry import Transformation
     from compas.scene import ShapeObject
+    from compas.typing import FloatingArray
 
     from .scene_drawing import VertexRows
 
@@ -127,7 +127,7 @@ def prepare_box(target: "BoxObject | ShapeObject") -> ObjectPlacement:
         >>> prepare_box(target)(target.worldtransformation)  # doctest: +SKIP
 
         """
-        world = transform_points_numpy(points, transform)
+        world = transform_points(points, transform, use_numpy=True)
         faces = _colored_rows(world[triangles], color)
         edges = None
         if edge_color is not None:
@@ -147,7 +147,7 @@ def prepare_box(target: "BoxObject | ShapeObject") -> ObjectPlacement:
     return place
 
 
-def _colored_rows(points: NDArray[np.float64], color: Color) -> "VertexRows":
+def _colored_rows(points: "FloatingArray", color: Color) -> "VertexRows":
     """Pack world-space positions with the uniform display color of a channel.
 
     Parameters

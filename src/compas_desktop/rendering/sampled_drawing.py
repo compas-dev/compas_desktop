@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from compas.colors import Color
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.tolerance import TOL
 
 from .scene_drawing import ComponentDrawing
@@ -90,7 +90,7 @@ def sampled_strokes(
     points = segments[np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1) > TOL.absolute].reshape(-1, 3)
     if not len(points):
         return None
-    points = transform_points_numpy(points, target.worldtransformation)
+    points = transform_points(points, target.worldtransformation, use_numpy=True)
     color = color or target.color or Color.white()
     rows = np.column_stack((points, np.broadcast_to(color.rgb, points.shape))).astype(np.float32)
     return ComponentDrawing(target.guid, Primitive.LINES, rows, width)

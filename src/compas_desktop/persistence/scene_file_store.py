@@ -16,6 +16,7 @@ from compas.data import Data
 from compas.data import DecoderError
 from compas.data import json_dumps
 from compas.data import json_loads
+from compas.data.encoders import cls_from_dtype
 from compas.geometry import GaussianSplats
 from compas.geometry import brep_json_context
 from compas.scene import Scene
@@ -68,6 +69,8 @@ class SceneFileStore:
     def load(self, path: Path) -> SceneDocument:
         """Load a scene with its item store and any saved camera views.
 
+        Migrate older scene settings before resolving their saved item references.
+
         Parameters
         ----------
         path
@@ -92,20 +95,26 @@ class SceneFileStore:
         """
         try:
             with ZipFile(path) as archive:
-                scene = json_loads(archive.read("scene.json").decode("utf-8"))
+                payload = archive.read("scene.json").decode("utf-8")
                 items = self._decode_data(archive.read("items.json").decode("utf-8"))
                 views = _decode_saved_views(archive.read("views.json")) if "views.json" in archive.namelist() else {}
+            if not isinstance(items, list) or not all(isinstance(item, Data) for item in items):
+                raise TypeError("The archive member items.json must contain a list of COMPAS Data objects.")
+            item_store = {item.guid: item for item in items}
+            if len(item_store) != len(items):
+                raise ValueError("Duplicate item GUID in the scene archive.")
+            try:
+                scene = json_loads(payload)
+            except (DecoderError, KeyError, TypeError, ValueError):
+                scene = _migrate_legacy_scene(loads(payload), item_store)
+                if scene is None:
+                    raise
         except (BadZipFile, KeyError) as error:
             raise ValueError(f"Invalid COMPAS scene archive: {path.name}.") from error
         except DecoderError as error:
             raise ValueError(f"Could not decode {path.name}: {error}") from error
         if not isinstance(scene, Scene):
             raise TypeError("The archive member scene.json must contain a Core Scene.")
-        if not isinstance(items, list) or not all(isinstance(item, Data) for item in items):
-            raise TypeError("The archive member items.json must contain a list of COMPAS Data objects.")
-        item_store = {item.guid: item for item in items}
-        if len(item_store) != len(items):
-            raise ValueError("Duplicate item GUID in the scene archive.")
         document = SceneDocument(scene, item_store=item_store, saved_views=views)
         _check_bindings(scene)
         return document
@@ -206,6 +215,40 @@ class SceneFileStore:
                 if views is not None:
                     archive.writestr("views.json", views)
             staged.replace(path)
+
+
+def _migrate_legacy_scene(envelope: object, item_store: dict[UUID, Data]) -> Scene | None:
+    """Decode an older COMPAS scene through Core's migration API.
+
+    Parameters
+    ----------
+    envelope
+        The scene record parsed with the standard JSON decoder.
+    item_store
+        Independently decoded items referenced by the scene.
+
+    Returns
+    -------
+    Scene | None
+        The migrated scene, or None for a current scene or another data type.
+
+    Examples
+    --------
+    >>> envelope = loads(json_dumps(Scene("Survey")))
+    >>> envelope["data"]["version"] = 8
+    >>> _migrate_legacy_scene(envelope, {}).name
+    'Survey'
+
+    """
+    if not isinstance(envelope, dict) or not isinstance(dtype := envelope.get("dtype"), str) or not isinstance(payload := envelope.get("data"), dict):
+        return None
+    try:
+        scene_type = cls_from_dtype(dtype, envelope.get("inheritance"))
+    except ValueError:
+        return None
+    if issubclass(scene_type, Scene) and payload.get("version") != scene_type.SCHEMA_VERSION:
+        return scene_type.from_legacy_data(envelope, item_store=item_store)
+    return None
 
 
 def _decode_saved_views(payload: bytes) -> dict[str, CameraSettings]:

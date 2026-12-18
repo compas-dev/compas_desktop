@@ -5,7 +5,7 @@ from numpy.typing import NDArray
 
 from compas.colors import Color
 from compas.geometry import Brep
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import BrepObject
 from compas.scene import GeometryObject
 
@@ -50,7 +50,7 @@ def draw_brep(target: GeometryObject) -> ObjectDrawing:
             positions = np.asarray(tessellation.vertices, dtype=np.float64)
             triangles = np.asarray(tessellation.triangles, dtype=np.intp)
             transformation = target.worldtransformation
-            corners = transform_points_numpy(positions, transformation)[triangles.ravel()]
+            corners = transform_points(positions, transformation, use_numpy=True)[triangles.ravel()]
             color = target.color or Color.white()
             faces = np.column_stack((corners, np.broadcast_to(color.rgb, corners.shape))).astype(np.float32)
             if tessellation.vertex_normals is not None:
@@ -72,7 +72,7 @@ def draw_brep(target: GeometryObject) -> ObjectDrawing:
     outline = (lambda: edges) if edges is not None and show_fill and not show_edges else None
     snap_points = ()
     if (len(faces) or (show_edges and edges is not None)) and (points := brep.points):
-        vertices = transform_points_numpy([tuple(point) for point in points], target.worldtransformation)
+        vertices = transform_points([tuple(point) for point in points], target.worldtransformation, use_numpy=True)
         snap_points = (vertices.astype(np.float32),)
     return ObjectDrawing(faces, tuple(components), outline, normals, snap_points)
 

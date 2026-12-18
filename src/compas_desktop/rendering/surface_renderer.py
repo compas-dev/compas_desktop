@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from compas.colors import Color
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 
 from .sampled_drawing import sampled_strokes
 from .sampled_drawing import transform_normals
@@ -61,7 +61,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
         vertices = np.asarray(tessellation.vertices, dtype=np.float64)
         transformation = target.worldtransformation
         indices = np.asarray(tessellation.triangles, dtype=np.intp).reshape(-1)
-        corners = transform_points_numpy(vertices, transformation)[indices]
+        corners = transform_points(vertices, transformation, use_numpy=True)[indices]
         color = target.color or Color.white()
         faces = np.column_stack((corners, np.broadcast_to(color.rgb, corners.shape))).astype(np.float32)
         if len(indices) and tessellation.vertex_normals is not None:

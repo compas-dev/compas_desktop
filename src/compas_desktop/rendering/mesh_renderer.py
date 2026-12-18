@@ -15,11 +15,11 @@ from compas.colors import ColorDict
 from compas.datastructures import Mesh
 from compas.geometry import triangulate_polygon
 from compas.itertools import pairwise
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import MeshObject
 from compas.scene import PolygonalSurfaceObject
 from compas.scene import PolyhedronObject
-from compas.typing import RealInput
+from compas.typing import RealNumber
 
 from .edge_surfaces import EdgeIncidence
 from .scene_drawing import ComponentDrawing
@@ -38,11 +38,11 @@ if TYPE_CHECKING:
     from .edge_surfaces import EdgeSurfaces
 
 type IndexedSurfaceObject = MeshObject | PolygonalSurfaceObject | PolyhedronObject
-type VertexCoordinates = Callable[[int], Sequence[RealInput]]
+type VertexCoordinates = Callable[[int], Sequence[RealNumber]]
 type FaceVertices = Callable[[int], Sequence[int]]
 
 
-def _local_rows(points: Sequence[Sequence[RealInput]], colors: Sequence[Sequence[float]]) -> NDArray[np.float64]:
+def _local_rows(points: Sequence[Sequence[RealNumber]], colors: Sequence[Sequence[float]]) -> NDArray[np.float64]:
     """Pack local coordinates and colors before converting to the viewport's float precision.
 
     Parameters
@@ -90,7 +90,7 @@ def _world_rows(rows: NDArray[np.float64], transform: "Transformation") -> Verte
     """
     world = rows.astype(np.float32)
     if len(rows):
-        world[:, :3] = transform_points_numpy(rows[:, :3], transform)
+        world[:, :3] = transform_points(rows[:, :3], transform, use_numpy=True)
     return world
 
 
@@ -283,9 +283,9 @@ class MeshRenderer:
 
             """
             world_components = tuple(batch.placed(guid, transform) for batch in components)
-            face_points = transform_points_numpy(points, transform).astype(np.float32) if len(points) else np.empty((0, 3), dtype=np.float32)
+            face_points = transform_points(points, transform, use_numpy=True).astype(np.float32) if len(points) else np.empty((0, 3), dtype=np.float32)
             snap_points = (face_points, *(batch.rows[:, :3] for batch in world_components if batch.primitive is Primitive.LINES))
-            placed_anchors = AnchorPoints(guid, "vertex", transform_points_numpy(anchors, transform).astype(np.float32), anchor_keys) if anchor_keys else None
+            placed_anchors = AnchorPoints(guid, "vertex", transform_points(anchors, transform, use_numpy=True).astype(np.float32), anchor_keys) if anchor_keys else None
 
             def placed_outline() -> ComponentDrawing | None:
                 """Place the source outline used by Wireframe mode.

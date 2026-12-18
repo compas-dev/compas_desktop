@@ -22,7 +22,7 @@ from .scene_drawing import Primitive
 from .snap_query import AnchorPoints
 
 if TYPE_CHECKING:
-    from compas.typing import RealInput
+    from compas.typing import RealNumber
 
 type Edge = tuple[int, int]
 type Face = tuple[list[int], Color]
@@ -129,7 +129,7 @@ def _selected_faces(target: VolMeshObject) -> list[Face]:
     return list(faces.values())
 
 
-def _edge_batch(target: VolMeshObject, edges: Iterable[Edge], positions: dict[int, list["RealInput"]]) -> ComponentDrawing | None:
+def _edge_batch(target: VolMeshObject, edges: Iterable[Edge], positions: dict[int, list["RealNumber"]]) -> ComponentDrawing | None:
     """Pack unique edges and retain the endpoint keys when markers are enabled.
 
     Parameters
@@ -168,7 +168,7 @@ def _edge_batch(target: VolMeshObject, edges: Iterable[Edge], positions: dict[in
     return ComponentDrawing(target.guid, Primitive.LINES, np.asarray(rows, dtype=np.float32), width, vertex_keys=tuple(vertex_keys) if track_markers else None)
 
 
-def _face_outline(target: VolMeshObject, faces: list[Face], drawn: dict[Edge, Edge], positions: dict[int, list["RealInput"]]) -> ComponentDrawing | None:
+def _face_outline(target: VolMeshObject, faces: list[Face], drawn: dict[Edge, Edge], positions: dict[int, list["RealNumber"]]) -> ComponentDrawing | None:
     """Draw remaining face-loop edges when the viewport uses Wireframe mode.
 
     Parameters

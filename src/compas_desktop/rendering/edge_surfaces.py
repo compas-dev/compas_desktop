@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 
 if TYPE_CHECKING:
     from compas.geometry import Transformation
-    from compas.typing import RealInput
+    from compas.typing import FloatingArray
+    from compas.typing import RealNumber
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +37,7 @@ class EdgeSurfaces:
 
     """
 
-    points: NDArray[np.float64]
+    points: "FloatingArray"
     offsets: tuple[int, ...]
 
     def transformed(self, transform: "Transformation") -> "EdgeSurfaces":
@@ -60,7 +61,7 @@ class EdgeSurfaces:
         [[1.0, 1.0, 0.0]]
 
         """
-        return EdgeSurfaces(transform_points_numpy(self.points, transform), self.offsets)
+        return EdgeSurfaces(transform_points(self.points, transform, use_numpy=True), self.offsets)
 
     def take(self, segments: NDArray[np.intp]) -> "EdgeSurfaces | None":
         """Pack the supports for the stroke segments retained after clipping.
@@ -155,7 +156,7 @@ class EdgeIncidence:
                 if edge in drawn:
                     self._opposite[edge].append(keys[opposite])
 
-    def pack(self, coordinates: Callable[[int], "Sequence[RealInput]"]) -> EdgeSurfaces | None:
+    def pack(self, coordinates: Callable[[int], "Sequence[RealNumber]"]) -> EdgeSurfaces | None:
         """Collect opposite vertex positions in stroke order.
 
         Parameters

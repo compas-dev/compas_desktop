@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from compas.colors import Color
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import PlanarRegionObject
 
 from .sampled_drawing import sampled_strokes
@@ -56,7 +56,8 @@ def draw_polygon(target: "PolygonObject | PlanarRegionObject") -> ObjectDrawing:
 
     if target.show_fill:
         tessellation = item.triangulated()
-        positions = transform_points_numpy(tessellation.vertices, target.worldtransformation)
+        vertices = np.asarray(tessellation.vertices, dtype=np.float64)
+        positions = transform_points(vertices, target.worldtransformation)
         positions = positions[np.asarray(tessellation.triangles, dtype=np.intp).reshape(-1)]
         color = target.color or Color.white()
         faces = np.column_stack((positions, np.broadcast_to(color.rgb, positions.shape))).astype(np.float32)

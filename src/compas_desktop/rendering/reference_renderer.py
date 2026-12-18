@@ -4,7 +4,7 @@ import numpy as np
 
 from compas.colors import Color
 from compas.geometry import Frame
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import FrameObject
 from compas.scene import PlaneObject
 from compas.scene import VectorObject
@@ -90,7 +90,7 @@ def draw_plane(target: PlaneObject) -> ObjectDrawing:
     v = frame.yaxis * (target.base_size / 2)
     origin = frame.point
     corners = [origin - u - v, origin + u - v, origin + u + v, origin - u + v]
-    positions = transform_points_numpy([tuple(corners[index]) for index in (0, 1, 2, 0, 2, 3)], target.worldtransformation)
+    positions = transform_points([tuple(corners[index]) for index in (0, 1, 2, 0, 2, 3)], target.worldtransformation, use_numpy=True)
     color = target.color or Color.white()
     faces = np.column_stack((positions, np.broadcast_to(color.rgb, positions.shape))).astype(np.float32)
     width = target.boundary_width if target.boundary_width > 0 else 1.0

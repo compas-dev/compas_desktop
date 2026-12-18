@@ -6,7 +6,7 @@ import numpy as np
 
 from compas.colors import Color
 from compas.geometry import Point
-from compas.linalg import transform_points_numpy
+from compas.linalg import transform_points
 from compas.scene import PointcloudObject
 from compas.scene import PointObject
 from compas.scene import SceneObject
@@ -102,7 +102,7 @@ def draw_pointcloud(target: PointcloudObject) -> ObjectDrawing:
     cloud = target.pointcloud
     if not target.show_points or not len(cloud):
         return ObjectDrawing(faces, ())
-    points = transform_points_numpy(np.asarray(cloud.points, dtype=np.float64), target.worldtransformation)
+    points = transform_points(np.asarray(cloud.points, dtype=np.float64), target.worldtransformation, use_numpy=True)
     rows = np.empty((len(points), 6), dtype=np.float32)
     rows[:, :3] = points
     rows[:, 3:] = (target.color or Color.white()).rgb
