@@ -1,6 +1,7 @@
 """Draw unique topological vertices, edges, and faces of Core volumetric meshes."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from functools import partial
 from itertools import chain
 from itertools import pairwise
@@ -14,6 +15,7 @@ from compas.colors import ColorDict
 from compas.geometry import triangulate_polygon
 from compas.scene import VolMeshObject
 
+from .edge_surfaces import EdgeIncidence
 from .scene_drawing import ComponentDrawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import Primitive
@@ -27,7 +29,7 @@ type Face = tuple[list[int], Color]
 
 
 def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
-    """Draw selected components and retain vertex identities for overlays and snapping.
+    """Draw selected components with edge support, vertex identities, and snap points.
 
     Parameters
     ----------
@@ -62,11 +64,14 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
         vertices = tuple(dict.fromkeys(selected_vertices))
 
     positions = target.vertex_xyz if faces or edges or vertices else {}
+    incidence = EdgeIncidence(edges) if edges and faces else None
     vertex_colors = cast(ColorDict, target.vertex_color)
     rows = []
     face_vertex_keys = []
     for keys, color in faces:
         triangles = [(0, 1, 2)] if len(keys) == 3 else triangulate_polygon([volmesh.vertex_coordinates(key) for key in keys])
+        if incidence is not None:
+            incidence.add_face(keys, triangles)
         if vertices:
             face_vertex_keys.extend((tuple(keys),) * len(triangles))
         for triangle in triangles:
@@ -75,6 +80,8 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
                 shade = vertex_colors[key] if target.use_vertex_colors else color
                 rows.append((*positions[key], *shade.rgb))
     batch = _edge_batch(target, edges.values(), positions)
+    if batch is not None and incidence is not None:
+        batch = replace(batch, edge_surfaces=incidence.pack(positions.__getitem__))
     components = [batch] if batch is not None else []
     if vertices:
         markers = [(*positions[key], *vertex_colors[key].rgb) for key in vertices]

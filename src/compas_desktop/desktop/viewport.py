@@ -175,6 +175,8 @@ class Viewport(QOpenGLWidget):
         self._guides = self._grid_vertices()
         self._selected: frozenset[UUID] = frozenset()
         self._renderer: OpenGLRenderer | None = None
+        self._upload_pending = True
+        self._placement_updates: set[UUID] = set()
         self._last_position: QPointF | None = None
         self._selection_start: QPointF | None = None
         self.set_drawing(drawing)
@@ -292,13 +294,15 @@ class Viewport(QOpenGLWidget):
         """
         return self._base_theme
 
-    def set_drawing(self, drawing: SceneDrawing) -> None:
-        """Queue new geometry for upload and keep any completed measurement.
+    def set_drawing(self, drawing: SceneDrawing, *, changed_placements: frozenset[UUID] | None = None) -> None:
+        """Queue new geometry or fixed-layout updates and keep any completed measurement.
 
         Parameters
         ----------
         drawing
             The prepared scene drawing.
+        changed_placements
+            Occurrences to update when the existing buffer layout is still valid. None requests a full upload.
 
         Examples
         --------
@@ -309,7 +313,11 @@ class Viewport(QOpenGLWidget):
         if self._distance_end is None:
             self.cancel_distance_measurement()
         self._update_clip_bounds()
-        self._upload_pending = True
+        if changed_placements is None:
+            self._upload_pending = True
+            self._placement_updates.clear()
+        elif not self._upload_pending:
+            self._placement_updates.update(changed_placements)
         self._camera_changed()
 
     def set_annotations(self, scene: "Scene") -> None:
@@ -725,6 +733,10 @@ class Viewport(QOpenGLWidget):
                 splats=self._drawing.splats,
             )
             self._upload_pending = False
+            self._placement_updates.clear()
+        elif self._placement_updates:
+            renderer.update_placements(self._drawing, self._placement_updates)
+            self._placement_updates.clear()
         ratio = self.devicePixelRatioF()
         width, height = size
         spans = tuple(span for guid, span in self._drawing.ranges.items() if guid in self._selected)

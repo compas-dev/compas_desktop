@@ -382,7 +382,7 @@ def _section_segments(positions: VertexRows, distances: NDArray[np.float64], cro
 
 
 def _clip_component(batch: ComponentDrawing, distances: NDArray[np.float64]) -> tuple[ComponentDrawing, ...]:
-    """Trim the point or segment batch and preserve its display settings.
+    """Trim a point or segment batch and preserve the retained rows' styling and face support.
 
     Parameters
     ----------
@@ -415,6 +415,8 @@ def _clip_component(batch: ComponentDrawing, distances: NDArray[np.float64]) -> 
     rows = batch.rows.reshape(-1, count, 6)[keep]
     signed = signed[keep]
     keys = np.asarray(batch.vertex_keys).reshape(-1, count)[keep] if batch.vertex_keys is not None else None
+    surfaces = batch.edge_surfaces
+    segments = np.flatnonzero(keep) if surfaces is not None else None
     if batch.primitive is Primitive.LINES:
         for end in (0, 1):
             trim = signed[:, end] > 0
@@ -422,10 +424,17 @@ def _clip_component(batch: ComponentDrawing, distances: NDArray[np.float64]) -> 
         keep = (rows[:, 0, :3] != rows[:, 1, :3]).any(axis=1)
         rows, signed = rows[keep], signed[keep]
         keys = keys[keep] if keys is not None else None
+        segments = segments[keep] if segments is not None else None
 
     heads = (signed[:, -1] <= 0) & batch.arrowhead
     return tuple(
-        replace(batch, rows=rows[mask].reshape(-1, 6), vertex_keys=tuple(keys[mask].flat) if keys is not None else None, arrowhead=arrowhead)
+        replace(
+            batch,
+            rows=rows[mask].reshape(-1, 6),
+            vertex_keys=tuple(keys[mask].flat) if keys is not None else None,
+            arrowhead=arrowhead,
+            edge_surfaces=surfaces.take(segments[mask]) if surfaces is not None and segments is not None else None,
+        )
         for arrowhead, mask in ((False, ~heads), (True, heads))
         if mask.any()
     )

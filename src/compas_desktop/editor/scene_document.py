@@ -199,3 +199,4 @@ class DocumentChange(Enum):
     ANNOTATIONS = auto()
     SAVED_VIEWS = auto()
     SCENE = auto()
+    PLACEMENT = auto()

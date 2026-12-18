@@ -224,7 +224,7 @@ class SetObjectAttribute:
 
     @property
     def change(self) -> DocumentChange:
-        """Names are metadata. Other editable attributes can affect drawing.
+        """Distinguish placement-only edits from metadata and other scene edits.
 
         Returns
         -------
@@ -237,8 +237,13 @@ class SetObjectAttribute:
         >>> command = SetObjectAttribute("show", {uuid4(): False})
         >>> command.change is DocumentChange.SCENE
         True
+        >>> command = SetObjectAttribute("transformation", {uuid4(): None})
+        >>> command.change is DocumentChange.PLACEMENT
+        True
 
         """
+        if self.attribute == "transformation":
+            return DocumentChange.PLACEMENT
         return DocumentChange.OBJECT_NAME if self.attribute == "name" else DocumentChange.SCENE
 
     def apply(self, document: SceneDocument) -> "SetObjectAttribute | None":

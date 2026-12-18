@@ -13,6 +13,7 @@ from ..config import CutMode
 from ..editor import DocumentChange
 from ..editor import SceneDocument
 from .scene_drawing import SceneDrawing
+from .scene_renderer import PlacementBatch
 from .scene_renderer import SceneRenderer
 
 if TYPE_CHECKING:
@@ -70,7 +71,10 @@ class ScenePresenter:
         self._isolated_selection: tuple[UUID, ...] = ()
         self._wireframe = wireframe
         self.cutting_planes: tuple[CuttingPlane, ...] = ()
-        self._drawing = self._draw((), wireframe=wireframe, planes=self.cutting_planes)
+        self._placements: dict[UUID, PlacementBatch] = {}
+        self._local_transforms = {guid: obj.transformation for guid, obj in document.scene.object_store.items()}
+        self.placement_updates: frozenset[UUID] | None = None
+        self._drawing = self._draw((), wireframe=wireframe, planes=self.cutting_planes, placements=self._placements)
 
     @property
     def drawing(self) -> SceneDrawing:
@@ -136,11 +140,13 @@ class ScenePresenter:
         True
 
         """
-        drawing = self._draw(selection, wireframe=self._wireframe, planes=self.cutting_planes)
+        placements = {}
+        drawing = self._draw(selection, wireframe=self._wireframe, planes=self.cutting_planes, placements=placements)
         if selection and not drawing.object_guids:
             return False
         self._isolated_selection = selection
         self._drawing = drawing
+        self._placements = placements
         return True
 
     def set_wireframe(self, wireframe: bool) -> bool:
@@ -167,7 +173,7 @@ class ScenePresenter:
         """
         if self._wireframe == wireframe:
             return False
-        self._drawing = self._draw(self._isolated_selection, wireframe=wireframe, planes=self.cutting_planes)
+        self._drawing = self._draw(self._isolated_selection, wireframe=wireframe, planes=self.cutting_planes, placements=self._placements)
         self._wireframe = wireframe
         return True
 
@@ -202,7 +208,7 @@ class ScenePresenter:
                 raise ValueError("The cutting plane needs a finite point and a finite nonzero normal.")
             guids.add(entry.guid)
             copies.append(replace(entry, plane=Plane(plane.point, plane.normal), mode=CutMode(entry.mode)))
-        self._drawing = self._draw(self._isolated_selection, wireframe=self._wireframe, planes=copies)
+        self._drawing = self._draw(self._isolated_selection, wireframe=self._wireframe, planes=copies, placements=self._placements)
         self.cutting_planes = tuple(copies)
 
     def drawing_for_cut(self, plane: "CuttingPlane") -> SceneDrawing:
@@ -234,7 +240,7 @@ class ScenePresenter:
         return self._draw(self._isolated_selection, wireframe=self._wireframe, planes=(replace(plane, enabled=True),))
 
     def refresh(self, change: DocumentChange) -> bool:
-        """Return whether the viewport needs new drawing data.
+        """Refresh drawing data and record any occurrence ranges the viewport can update.
 
         Parameters
         ----------
@@ -244,7 +250,7 @@ class ScenePresenter:
         Returns
         -------
         bool
-            Whether the viewport must upload a new drawing.
+            Whether the viewport needs to receive an updated drawing.
 
         Examples
         --------
@@ -255,11 +261,23 @@ class ScenePresenter:
         True
 
         """
-        if change is not DocumentChange.SCENE:
+        self.placement_updates = None
+        if change not in (DocumentChange.SCENE, DocumentChange.PLACEMENT):
             return False
         objects = self._document.scene.object_store
         self._isolated_selection = tuple(guid for guid in self._isolated_selection if guid in objects)
-        self._drawing = self._draw(self._isolated_selection, wireframe=self._wireframe, planes=self.cutting_planes)
+        transforms = {guid: obj.transformation for guid, obj in objects.items()}
+        if change is DocumentChange.PLACEMENT and self._placements:
+            moved = {guid for guid, transform in transforms.items() if transform is not self._local_transforms.get(guid)}
+            affected = frozenset(moved.union(child.guid for guid in moved for child in objects[guid].descendants))
+            updated = self._renderer.update_placements(self._document.scene, self._drawing, self._placements, affected, wireframe=self._wireframe)
+            if updated is not None:
+                self._drawing = updated
+                self.placement_updates = affected.intersection(self._placements)
+                self._local_transforms = transforms
+                return True
+        self._drawing = self._draw(self._isolated_selection, wireframe=self._wireframe, planes=self.cutting_planes, placements=self._placements)
+        self._local_transforms = transforms
         return True
 
     def highlighted_objects(self, selection: Iterable[UUID]) -> tuple[UUID, ...]:
@@ -291,7 +309,14 @@ class ScenePresenter:
         drawn = self._drawing.object_guids
         return tuple(guid for guid in self._expanded_selection(selection) if guid in drawn)
 
-    def _draw(self, selection: tuple[UUID, ...], *, wireframe: bool, planes: Iterable["CuttingPlane"]) -> SceneDrawing:
+    def _draw(
+        self,
+        selection: tuple[UUID, ...],
+        *,
+        wireframe: bool,
+        planes: Iterable["CuttingPlane"],
+        placements: dict[UUID, PlacementBatch] | None = None,
+    ) -> SceneDrawing:
         """Draw the scene with the requested isolation and viewport cuts.
 
         Parameters
@@ -302,6 +327,8 @@ class ScenePresenter:
             Whether to prepare face outlines instead of filled triangles.
         planes
             The stored planes and their display settings.
+        placements
+            Optional output describing the layout of an uncut drawing.
 
         Returns
         -------
@@ -323,7 +350,7 @@ class ScenePresenter:
         """
         include = frozenset(self._expanded_selection(selection)) if selection else None
         cuts = tuple(entry for entry in planes if entry.enabled)
-        return self._renderer.draw(self._document.scene, include=include, wireframe=wireframe, cuts=cuts)
+        return self._renderer.draw(self._document.scene, include=include, wireframe=wireframe, cuts=cuts, placements=placements)
 
     def _expanded_selection(self, selection: Iterable[UUID]) -> tuple[UUID, ...]:
         """Expand selected groups to occurrences in scene order.

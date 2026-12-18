@@ -655,6 +655,31 @@ def test_volmesh_grid_draws_unique_faces_and_edges(middle_slice, face_count, edg
     np.testing.assert_array_equal(wireframe.components[0].rows, strokes.rows)
 
 
+def test_volmesh_tetrahedra_keep_all_incident_faces_at_a_shared_edge():
+    vertices = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-0.5, 1, 0], [-0.5, -1, 0]]
+    cells = [[[b, c, d], [a, d, c], [a, b, d], [a, c, b]] for a, b, c, d in ((0, 1, 2, 3), (0, 1, 3, 4), (0, 1, 4, 2))]
+    scene = Scene()
+    target = scene.add(VolMesh.from_vertices_and_cells(vertices, cells), edge_keys=[(0, 1)], show_faces=False, show_cells=True)
+    renderer = SceneRenderer()
+
+    (edge,) = renderer.draw(scene).components
+    supports = edge.edge_surfaces
+    assert supports is not None and supports.offsets == (0, 3)
+    assert set(map(tuple, supports.points)) == set(map(tuple, vertices[2:]))
+
+    plane = Plane([0, 0, -0.1], [0, 0, 1])
+    (clipped_edge,) = [batch for batch in renderer.draw(scene, cut=(plane, CutMode.CLIP)).components if batch.edge_surfaces is not None]
+    np.testing.assert_allclose(clipped_edge.rows[:, 2], [-1.0, -0.1])
+    assert clipped_edge.edge_surfaces.offsets == supports.offsets
+    np.testing.assert_array_equal(clipped_edge.edge_surfaces.points, supports.points)
+
+    target.cell_keys = [0]
+    (selected_edge,) = renderer.draw(scene).components
+    assert selected_edge.edge_surfaces.offsets == (0, 2)
+    assert set(map(tuple, selected_edge.edge_surfaces.points)) == set(map(tuple, vertices[2:4]))
+    assert all(batch.edge_surfaces is None for batch in renderer.draw(scene, wireframe=True).components)
+
+
 def test_volmesh_vertex_channel_draws_each_selected_key_once():
     grid = VolMesh.from_meshgrid(2, 1, 1, 2, 1, 1)
     key = next(iter(grid.vertices()))
@@ -1287,6 +1312,36 @@ def test_groups_highlight_drawable_descendants_without_own_geometry():
     presenter.refresh(DocumentChange.SCENE)
     assert set(presenter.drawing.ranges) == {other.guid}
     assert presenter.highlighted_objects((group.guid, other.guid)) == (other.guid,)
+
+
+def test_mesh_placement_reuses_precise_local_geometry_and_rebuilds_active_cut(monkeypatch):
+    """Keep cached source geometry precise, and rebuild when clipping changes topology."""
+    scene = Scene()
+    coordinate = 1e8
+    mesh = Mesh.from_vertices_and_faces([[coordinate, 0, 0], [coordinate + 1, 0, 0], [coordinate, 1, 0]], [[0, 1, 2]])
+    assembly = scene.add_group("Assembly")
+    mesh_object = assembly.add(mesh, show_edges=False, show_vertices=False)
+    presenter = ScenePresenter(SceneDocument(scene), SceneRenderer())
+    previous = presenter.drawing
+
+    def unexpected_prepare(target):
+        pytest.fail("A placement edit should reuse the local mesh template.")
+
+    with monkeypatch.context() as context:
+        context.setattr(MeshRenderer, "prepare", unexpected_prepare)
+        assembly.transformation = Translation.from_vector([-coordinate, 0, -1])
+        assert presenter.refresh(DocumentChange.PLACEMENT)
+        assert presenter.placement_updates == {mesh_object.guid}
+        np.testing.assert_array_equal(presenter.drawing.vertices[:, :3], [[0, 0, -1], [1, 0, -1], [0, 1, -1]])
+        np.testing.assert_array_equal(previous.vertices[:, 0], [coordinate, coordinate, coordinate])
+        assert presenter.drawing.anchors[0].keys == (0, 1, 2)
+
+    presenter.set_cutting_planes([CuttingPlane(Plane.worldXY(), CutMode.CLIP, "Level cut")])
+    assert presenter.drawing.object_guids == {mesh_object.guid}
+    assembly.transformation = Translation.from_vector([-coordinate, 0, 1])
+    assert presenter.refresh(DocumentChange.PLACEMENT)
+    assert presenter.placement_updates is None
+    assert not presenter.drawing.object_guids
 
 
 def test_world_grid_has_fixed_extent_and_separate_colored_axes():

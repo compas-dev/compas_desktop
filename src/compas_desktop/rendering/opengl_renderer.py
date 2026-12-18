@@ -24,7 +24,11 @@ from .scene_drawing import FaceVertexKeys
 from .scene_drawing import Primitive
 
 if TYPE_CHECKING:
+    from .edge_surfaces import EdgeSurfaces
     from .gaussian_drawing import GaussianDrawing
+    from .scene_drawing import SceneDrawing
+
+_EDGE_SURFACE_TEXTURE_UNIT = 2
 
 
 class OpenGLRenderer:
@@ -42,7 +46,7 @@ class OpenGLRenderer:
     """
 
     def __init__(self) -> None:
-        """Allocate shaders and drawing buffers in the current OpenGL context.
+        """Allocate shaders and buffers and record the OpenGL rasterization precision.
 
         Examples
         --------
@@ -74,16 +78,24 @@ class OpenGLRenderer:
         self._edge_round_caps = GL.glGetUniformLocation(self._edge_program, "round_caps")
         self._edge_arrow_trim = GL.glGetUniformLocation(self._edge_program, "arrow_trim")
         self._edge_viewport = GL.glGetUniformLocation(self._edge_program, "viewport_size")
+        self._edge_raster_subpixel = GL.glGetUniformLocation(self._edge_program, "raster_subpixel")
+        self._raster_subpixel = 2.0 ** -int(GL.glGetIntegerv(GL.GL_SUBPIXEL_BITS))
         self._edge_selected = GL.glGetUniformLocation(self._edge_program, "selected")
         self._edge_selection_color = GL.glGetUniformLocation(self._edge_program, "selection_color")
         self._edge_opacity = GL.glGetUniformLocation(self._edge_program, "opacity")
+        self._edge_surface_points = GL.glGetUniformLocation(self._edge_program, "edge_surface_points")
         self._array = int(GL.glGenVertexArrays(1))
         self._buffer = int(GL.glGenBuffers(1))
         self._normal_buffer = int(GL.glGenBuffers(1))
+        self._edge_surface_buffer = int(GL.glGenBuffers(1))
+        self._edge_surface_indices = int(GL.glGenBuffers(1))
+        self._edge_surface_texture = int(GL.glGenTextures(1))
+        self._edge_surface_capacity = int(GL.glGetIntegerv(GL.GL_MAX_TEXTURE_BUFFER_SIZE))
+        self._edge_surface_starts: dict[int, int] = {}
         self._overlay_array = int(GL.glGenVertexArrays(1))
         self._overlay_buffer = int(GL.glGenBuffers(1))
         self._indices = int(GL.glGenBuffers(1))
-        self._mesh_markers = MeshMarkerOverlay()
+        self._mesh_markers = MeshMarkerOverlay(edge_surface_unit=_EDGE_SURFACE_TEXTURE_UNIT)
         self._gaussians: GaussianPass | None = None
         self._count = 0
         self._guide_count = 0
@@ -92,7 +104,9 @@ class OpenGLRenderer:
         self._components: tuple[ComponentDrawing, ...] = ()
         self._ranges: Mapping[UUID, range] = {}
         self._component_starts: list[int] = []
+        self._component_indices: dict[UUID, list[int]] = {}
         self._regular_batches: list[int] = []
+        self._opaque_runs: list[range] = []
         self._line_batches: dict[UUID, list[int]] = {}
         self._marker_batches: dict[UUID, list[int]] = {}
         attachment = GL.GL_STENCIL_ATTACHMENT if GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING) else GL.GL_STENCIL
@@ -109,6 +123,9 @@ class OpenGLRenderer:
         GL.glBindVertexArray(self._array)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._normal_buffer)
         GL.glVertexAttribPointer(2, 3, GL.GL_FLOAT, GL.GL_FALSE, 0, c_void_p(0))
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._edge_surface_indices)
+        GL.glVertexAttribIPointer(3, 1, GL.GL_UNSIGNED_INT, 0, c_void_p(0))
+        GL.glVertexAttribI4ui(3, 0, 0, 0, 0)
         GL.glBindVertexArray(0)
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_MULTISAMPLE)
@@ -125,7 +142,7 @@ class OpenGLRenderer:
         face_vertex_keys: Mapping[UUID, FaceVertexKeys] | None = None,
         splats: tuple["GaussianDrawing", ...] = (),
     ) -> None:
-        """Replace scene and guide buffers and their indexed marker incidence.
+        """Replace scene buffers, including support points for strokes that follow face depth.
 
         Parameters
         ----------
@@ -151,19 +168,22 @@ class OpenGLRenderer:
         """
         self._count = len(vertices)
         self._guide_count = 0 if guides is None else len(guides)
-        self._guide_start = self._count + sum(len(batch.rows) for batch in components)
         self._faces = vertices
         self._components = components
         self._ranges = ranges if ranges is not None else {}
         self._component_starts = []
+        self._component_indices = {}
         self._line_batches = {}
         self._marker_batches = {}
         start = self._count
         for index, batch in enumerate(components):
             self._component_starts.append(start)
+            self._component_indices.setdefault(batch.guid, []).append(index)
             start += len(batch.rows)
             if batch.primitive is Primitive.LINES:
                 self._line_batches.setdefault(batch.guid, []).append(index)
+        self._component_starts.append(start)
+        self._guide_start = start
         self._regular_batches = []
         for index, batch in enumerate(components):
             if batch.primitive is Primitive.POINTS and (batch.guid in self._ranges or batch.guid in self._line_batches):
@@ -171,6 +191,17 @@ class OpenGLRenderer:
             else:
                 self._regular_batches.append(index)
         self._regular_batches.sort(key=lambda index: (components[index].primitive is not Primitive.TRIANGLES, components[index].primitive is Primitive.POINTS))
+        self._opaque_runs = []
+        previous_style = None
+        for index in self._regular_batches:
+            batch = components[index]
+            style = (batch.size, batch.round_caps, batch.arrowhead) if batch.primitive is Primitive.LINES and len(batch.rows) % 2 == 0 else None
+            # Preserve the established order and leave gaps for components drawn in other passes.
+            if style is not None and style == previous_style and self._opaque_runs[-1].stop == index:
+                self._opaque_runs[-1] = range(self._opaque_runs[-1].start, index + 1)
+            else:
+                self._opaque_runs.append(range(index, index + 1))
+            previous_style = style
         self._mesh_markers.upload(components, self._component_starts, self._ranges, face_vertex_keys or {})
         if splats and self._gaussians is None:
             self._gaussians = GaussianPass()
@@ -193,7 +224,126 @@ class OpenGLRenderer:
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._normal_buffer)
             GL.glBufferData(GL.GL_ARRAY_BUFFER, normal_rows.nbytes, normal_rows, GL.GL_STATIC_DRAW)
             GL.glEnableVertexAttribArray(2)
+        self._upload_edge_surfaces(components, len(vertices))
         GL.glBindVertexArray(0)
+
+    def _upload_edge_surfaces(self, components: tuple[ComponentDrawing, ...], row_count: int) -> None:
+        """Upload packed incident triangle points and each edge's buffer range.
+
+        Parameters
+        ----------
+        components
+            Component drawing batches in vertex-buffer order.
+        row_count
+            Total vertex rows, including faces and guides.
+
+        Examples
+        --------
+        With the scene vertex array bound, upload the current stroke supports.
+
+        >>> renderer._upload_edge_surfaces(drawing.components, renderer._guide_start + renderer._guide_count)  # doctest: +SKIP
+
+        """
+        batches = [(index, batch.edge_surfaces) for index, batch in enumerate(components) if batch.edge_surfaces is not None]
+        self._edge_surface_starts = {}
+        if not batches or sum(len(surfaces.points) for _, surfaces in batches) > self._edge_surface_capacity:
+            GL.glDisableVertexAttribArray(3)
+            return
+        indices = np.zeros(row_count, dtype=np.uint32)
+        positions = []
+        start = 0
+        for index, surfaces in batches:
+            self._edge_surface_starts[index] = start
+            offsets = np.asarray(surfaces.offsets, dtype=np.uint32) + start
+            first, last = self._component_starts[index : index + 2]
+            indices[first:last:2] = offsets[:-1]
+            indices[first + 1 : last : 2] = offsets[1:]
+            positions.append(self._edge_surface_rows(surfaces))
+            start += len(surfaces.points)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._edge_surface_indices)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, indices.nbytes, indices, GL.GL_STATIC_DRAW)
+        GL.glEnableVertexAttribArray(3)
+        points = np.concatenate(positions)
+        GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, self._edge_surface_buffer)
+        GL.glBufferData(GL.GL_TEXTURE_BUFFER, points.nbytes, points, GL.GL_STATIC_DRAW)
+        GL.glActiveTexture(int(GL.GL_TEXTURE0) + _EDGE_SURFACE_TEXTURE_UNIT)
+        GL.glBindTexture(GL.GL_TEXTURE_BUFFER, self._edge_surface_texture)
+        GL.glTexBuffer(GL.GL_TEXTURE_BUFFER, GL.GL_RGBA32F, self._edge_surface_buffer)
+        GL.glBindTexture(GL.GL_TEXTURE_BUFFER, 0)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, 0)
+
+    @staticmethod
+    def _edge_surface_rows(surfaces: "EdgeSurfaces") -> NDArray[np.float32]:
+        """Pack homogeneous world positions for the stroke support texture.
+
+        Parameters
+        ----------
+        surfaces
+            The incident triangle points of a stroke batch.
+
+        Returns
+        -------
+        NDArray[np.float32]
+            Packed XYZW rows.
+
+        Examples
+        --------
+        >>> from compas_desktop.rendering.edge_surfaces import EdgeSurfaces
+        >>> supports = EdgeSurfaces(np.array([[0.0, 1.0, 0.0]]), (0, 1))
+        >>> OpenGLRenderer._edge_surface_rows(supports).tolist()
+        [[0.0, 1.0, 0.0, 1.0]]
+
+        """
+        rows = np.ones((len(surfaces.points), 4), dtype=np.float32)
+        rows[:, :3] = surfaces.points
+        return rows
+
+    def update_placements(self, drawing: "SceneDrawing", changed: set[UUID]) -> None:
+        """Update vertex, stroke support, and marker rows without changing their layout.
+
+        Parameters
+        ----------
+        drawing
+            The updated drawing with the layout of the most recent full upload.
+        changed
+            Occurrence IDs with new world-space geometry.
+
+        Examples
+        --------
+        With the renderer's owning context current, upload a moved occurrence.
+
+        >>> renderer.update_placements(drawing, {object_guid})  # doctest: +SKIP
+
+        """
+        self._faces = drawing.vertices
+        self._components = drawing.components
+        self._primitives = None
+        spans = [self._ranges[guid] for guid in changed if guid in self._ranges]
+        indices = [index for guid in changed for index in self._component_indices.get(guid, ())]
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._buffer)
+        try:
+            for span in spans:
+                rows = drawing.vertices[span.start : span.stop]
+                GL.glBufferSubData(GL.GL_ARRAY_BUFFER, span.start * rows.strides[0], rows.nbytes, rows)
+            for index in indices:
+                rows = np.ascontiguousarray(drawing.components[index].rows)
+                if rows.size:
+                    GL.glBufferSubData(GL.GL_ARRAY_BUFFER, self._component_starts[index] * rows.strides[0], rows.nbytes, rows)
+            if drawing.normals is not None:
+                GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._normal_buffer)
+                for span in spans:
+                    rows = drawing.normals[span.start : span.stop]
+                    GL.glBufferSubData(GL.GL_ARRAY_BUFFER, span.start * rows.strides[0], rows.nbytes, rows)
+            for index in indices:
+                if index in self._edge_surface_starts and (surfaces := drawing.components[index].edge_surfaces) is not None:
+                    rows = self._edge_surface_rows(surfaces)
+                    GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, self._edge_surface_buffer)
+                    GL.glBufferSubData(GL.GL_TEXTURE_BUFFER, self._edge_surface_starts[index] * rows.strides[0], rows.nbytes, rows)
+            self._mesh_markers.update_placements(drawing.components, indices)
+        finally:
+            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
+            GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, 0)
 
     def draw(
         self,
@@ -211,7 +361,8 @@ class OpenGLRenderer:
     ) -> None:
         """Draw scene geometry, guides, and topology-aware marker overlays.
 
-        Stroke and round-marker edges use coverage in physical framebuffer pixels.
+        Strokes and round markers use coverage in physical framebuffer pixels.
+        Surface strokes follow the depth of their incident triangles.
 
         Parameters
         ----------
@@ -255,8 +406,14 @@ class OpenGLRenderer:
         GL.glUseProgram(self._edge_program)
         GL.glUniformMatrix4fv(self._edge_transform, 1, GL.GL_FALSE, transform)
         GL.glUniform2f(self._edge_viewport, width, height)
+        GL.glUniform1f(self._edge_raster_subpixel, self._raster_subpixel)
         GL.glUniform3f(self._edge_selection_color, *selection_color)
         GL.glUniform1f(self._edge_opacity, opacity)
+        GL.glUniform1i(self._edge_surface_points, _EDGE_SURFACE_TEXTURE_UNIT)
+        if self._edge_surface_starts:
+            GL.glActiveTexture(int(GL.GL_TEXTURE0) + _EDGE_SURFACE_TEXTURE_UNIT)
+            GL.glBindTexture(GL.GL_TEXTURE_BUFFER, self._edge_surface_texture)
+            GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glUseProgram(self._program)
         GL.glUniformMatrix4fv(self._transform, 1, GL.GL_FALSE, transform)
         GL.glUniform3f(self._selection_color, *selection_color)
@@ -301,6 +458,10 @@ class OpenGLRenderer:
                     GL.glDisable(GL.GL_SAMPLE_ALPHA_TO_ONE)
                 else:
                     GL.glDisable(GL.GL_BLEND)
+            if self._edge_surface_starts:
+                GL.glActiveTexture(int(GL.GL_TEXTURE0) + _EDGE_SURFACE_TEXTURE_UNIT)
+                GL.glBindTexture(GL.GL_TEXTURE_BUFFER, 0)
+                GL.glActiveTexture(GL.GL_TEXTURE0)
             GL.glBindVertexArray(0)
             GL.glUseProgram(0)
 
@@ -358,7 +519,7 @@ class OpenGLRenderer:
             GL.glEnable(GL.GL_DEPTH_TEST)
 
     def _draw_opaque(self, spans: tuple[range, ...], selected: frozenset[UUID], pixel_ratio: float) -> None:
-        """Draw opaque faces, strokes, and markers using the depth buffer.
+        """Draw opaque geometry, coalescing contiguous strokes with identical draw state.
 
         Parameters
         ----------
@@ -386,14 +547,22 @@ class OpenGLRenderer:
             start = span.stop
         GL.glDrawArrays(GL.GL_TRIANGLES, start, self._count - start)
 
-        if self._regular_batches:
+        if self._opaque_runs:
             GL.glDepthFunc(GL.GL_LEQUAL)
-            for index in self._regular_batches:
-                self._draw_component(index, selected, pixel_ratio)
+            for run in self._opaque_runs:
+                first = run.start
+                if selected and len(run) > 1:
+                    highlighted = self._components[first].guid in selected
+                    for index in range(first + 1, run.stop):
+                        next_highlighted = self._components[index].guid in selected
+                        if next_highlighted != highlighted:
+                            self._draw_component(first, selected, pixel_ratio, stop=index)
+                            first, highlighted = index, next_highlighted
+                self._draw_component(first, selected, pixel_ratio, stop=run.stop)
             GL.glDepthFunc(GL.GL_LESS)
 
-    def _draw_component(self, index: int, selected: frozenset[UUID], pixel_ratio: float) -> None:
-        """Draw a component batch from its uploaded row range.
+    def _draw_component(self, index: int, selected: frozenset[UUID], pixel_ratio: float, *, stop: int | None = None) -> None:
+        """Draw a component or a contiguous run with the same style and selection tint.
 
         Parameters
         ----------
@@ -403,6 +572,8 @@ class OpenGLRenderer:
             The GUIDs of highlighted occurrences.
         pixel_ratio
             Physical pixels per logical pixel.
+        stop
+            Exclusive end of a coalesced run. Omit to draw only the indexed component.
 
         Examples
         --------
@@ -411,7 +582,9 @@ class OpenGLRenderer:
         """
         batch = self._components[index]
         primitive = self._select_component_program(batch, batch.guid in selected, pixel_ratio)
-        GL.glDrawArrays(primitive, self._component_starts[index], len(batch.rows))
+        first_row = self._component_starts[index]
+        end_row = self._component_starts[index + 1 if stop is None else stop]
+        GL.glDrawArrays(primitive, first_row, end_row - first_row)
 
     def _mark_visible_owner(self, guid: UUID, pixel_ratio: float) -> None:
         """Mark the pixels where an occurrence owns the frontmost geometry.
@@ -664,7 +837,7 @@ class OpenGLRenderer:
             GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, 0)
 
     def close(self) -> None:
-        """Release the scene, Gaussian, and marker resources in their current context.
+        """Release scene buffers and the Gaussian and marker resources in their current context.
 
         Examples
         --------
@@ -676,7 +849,8 @@ class OpenGLRenderer:
         self._mesh_markers.close()
         if self._gaussians is not None:
             self._gaussians.close()
-        GL.glDeleteBuffers(4, [self._buffer, self._indices, self._overlay_buffer, self._normal_buffer])
+        GL.glDeleteBuffers(6, [self._buffer, self._indices, self._overlay_buffer, self._normal_buffer, self._edge_surface_buffer, self._edge_surface_indices])
+        GL.glDeleteTextures(1, [self._edge_surface_texture])
         GL.glDeleteVertexArrays(2, [self._array, self._overlay_array])
         GL.glDeleteProgram(self._program)
         GL.glDeleteProgram(self._edge_program)

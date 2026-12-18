@@ -1504,7 +1504,7 @@ class Viewer:
         self.scene_refreshed.emit()
 
     def _document_changed(self, change: DocumentChange) -> None:
-        """Update the presentation and notify UI controls about a document edit.
+        """Update presentation and publish the edit to UI controls.
 
         Parameters
         ----------
@@ -1517,7 +1517,7 @@ class Viewer:
 
         """
         if self._presenter.refresh(change):
-            self._viewport.set_drawing(self._presenter.drawing)
+            self._viewport.set_drawing(self._presenter.drawing, changed_placements=self._presenter.placement_updates)
             self.select_objects(guid for guid in self._selected_object_guids if guid in self.scene.object_store)
         self._viewport.set_annotations(self.scene)
         self.select_annotations(self._selected_annotation_guids)

@@ -34,8 +34,13 @@ class MeshMarkerOverlay:
 
     """
 
-    def __init__(self) -> None:
-        """Allocate two texture buffers and defer shaders until the first overlay draw.
+    def __init__(self, *, edge_surface_unit: int = 2) -> None:
+        """Allocate texture buffers and record the rasterization precision for strokes.
+
+        Parameters
+        ----------
+        edge_surface_unit
+            Texture unit where the renderer binds the incident triangle support points.
 
         Examples
         --------
@@ -44,8 +49,11 @@ class MeshMarkerOverlay:
         """
         self._buffers = tuple(int(buffer) for buffer in GL.glGenBuffers(2))
         self._textures = tuple(int(texture) for texture in GL.glGenTextures(2))
+        self._raster_subpixel = 2.0 ** -int(GL.glGetIntegerv(GL.GL_SUBPIXEL_BITS))
+        self._edge_surface_unit = edge_surface_unit
         self._programs: dict[int, tuple[int, dict[str, int]]] = {}
         self._draws: dict[UUID, list[_Draw]] = {}
+        self._marker_starts: dict[int, int] = {}
         self.objects: frozenset[UUID] = frozenset()
 
     def upload(
@@ -55,7 +63,7 @@ class MeshMarkerOverlay:
         faces: Mapping[UUID, range],
         face_keys: Mapping[UUID, FaceVertexKeys],
     ) -> None:
-        """Upload marker rows, their footprint shapes, and per-primitive incidence.
+        """Upload marker rows and incidence and remember the marker buffer offsets.
 
         Parameters
         ----------
@@ -75,16 +83,14 @@ class MeshMarkerOverlay:
         """
         vertices: dict[UUID, dict[int, int]] = {}
         marker_rows = []
+        marker_starts = {}
         start = 0
-        for batch in components:
+        for index, batch in enumerate(components):
             if batch.primitive is Primitive.POINTS and batch.vertex_keys is not None:
                 indices = vertices.setdefault(batch.guid, {})
                 indices.update((key, start + row) for row, key in enumerate(batch.vertex_keys))
-                rows = np.zeros((len(batch.rows), 8), dtype=np.float32)
-                rows[:, :3] = batch.rows[:, :3]
-                rows[:, 3] = batch.size
-                rows[:, 4:7] = batch.rows[:, 3:]
-                rows[:, 7] = batch.round_points
+                rows = self._pack_markers(batch)
+                marker_starts[index] = start
                 marker_rows.append(rows)
                 start += len(rows)
 
@@ -103,6 +109,7 @@ class MeshMarkerOverlay:
                 if offset is not None:
                     rows = range(first, first + len(batch.rows))
                     self._draws.setdefault(batch.guid, []).append((int(GL.GL_LINES), rows, offset, batch.size))
+        self._marker_starts = marker_starts if incidence else {}
 
         for buffer, texture, internal_format, rows in zip(
             self._buffers,
@@ -121,6 +128,63 @@ class MeshMarkerOverlay:
         GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, 0)
         GL.glBindTexture(GL.GL_TEXTURE_BUFFER, 0)
 
+    def update_placements(self, components: tuple[ComponentDrawing, ...], indices: Iterable[int]) -> None:
+        """Replace the affected indexed marker rows without rebuilding incidence.
+
+        Parameters
+        ----------
+        components
+            Component batches with updated world-space positions.
+        indices
+            Indices of components with unchanged topology and new placement.
+
+        Examples
+        --------
+        >>> overlay.update_placements(drawing.components, (0,))  # doctest: +SKIP
+
+        """
+        if not self._marker_starts:
+            return
+        GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, self._buffers[0])
+        try:
+            for index in indices:
+                if index in self._marker_starts:
+                    rows = self._pack_markers(components[index])
+                    if rows.size:
+                        offset = self._marker_starts[index] * rows.strides[0]
+                        GL.glBufferSubData(GL.GL_TEXTURE_BUFFER, offset, rows.nbytes, rows)
+        finally:
+            GL.glBindBuffer(GL.GL_TEXTURE_BUFFER, 0)
+
+    @staticmethod
+    def _pack_markers(batch: ComponentDrawing) -> NDArray[np.float32]:
+        """Pack coordinates, colors, and footprint settings for the marker texture buffer.
+
+        Parameters
+        ----------
+        batch
+            Point marker batch with world-space coordinates.
+
+        Returns
+        -------
+        NDArray[np.float32]
+            Two RGBA texture elements for every marker.
+
+        Examples
+        --------
+        >>> from uuid import uuid4
+        >>> batch = ComponentDrawing(uuid4(), Primitive.POINTS, np.zeros((1, 6), dtype=np.float32), 5)
+        >>> MeshMarkerOverlay._pack_markers(batch).shape
+        (1, 8)
+
+        """
+        rows = np.empty((len(batch.rows), 8), dtype=np.float32)
+        rows[:, :3] = batch.rows[:, :3]
+        rows[:, 3] = batch.size
+        rows[:, 4:7] = batch.rows[:, 3:]
+        rows[:, 7] = batch.round_points
+        return rows
+
     def draw(
         self,
         guid: UUID,
@@ -131,7 +195,7 @@ class MeshMarkerOverlay:
         selection_color: RGB,
         opacity: float,
     ) -> None:
-        """Shade marker pixels on the occurrence's incident faces and edges.
+        """Shade markers using the same stroke depth as the ordinary geometry pass.
 
         Parameters
         ----------
@@ -179,6 +243,8 @@ class MeshMarkerOverlay:
             if primitive == GL.GL_LINES:
                 GL.glUniform1f(uniforms["line_width"], width * pixel_ratio)
                 GL.glUniform2f(uniforms["arrow_trim"], 0.0, 0.0)
+                GL.glUniform1f(uniforms["raster_subpixel"], self._raster_subpixel)
+                GL.glUniform1i(uniforms["edge_surface_points"], self._edge_surface_unit)
             GL.glDrawArrays(primitive, rows.start, len(rows))
         for unit in reversed(range(len(self._textures))):
             GL.glActiveTexture(texture_unit + unit)
@@ -272,5 +338,19 @@ def _overlay_program(primitive: int) -> tuple[int, dict[str, int]]:
         shaders.append(compileShader(shader_source("mesh_edge.geom"), GL.GL_GEOMETRY_SHADER))
     shaders.append(compileShader(shader_source("mesh_marker.frag"), GL.GL_FRAGMENT_SHADER))
     program = compileProgram(*shaders, validate=False)
-    names = ("transform", "viewport_size", "pixel_ratio", "selected", "selection_color", "opacity", "primitive_start", "markers", "incidence", "line_width", "arrow_trim")
+    names = (
+        "transform",
+        "viewport_size",
+        "pixel_ratio",
+        "selected",
+        "selection_color",
+        "opacity",
+        "primitive_start",
+        "markers",
+        "incidence",
+        "line_width",
+        "arrow_trim",
+        "raster_subpixel",
+        "edge_surface_points",
+    )
     return program, {name: GL.glGetUniformLocation(program, name) for name in names}

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from .rendering.scene_drawing import ObjectDrawing
 
 DESKTOP_CONTEXT = "ViewerPrototype"
+_stock_draw_handlers: set[Callable[..., object]] = set()
 
 
 @cache
@@ -205,7 +206,9 @@ def register_scene_operations() -> None:
 
     def register_draw[T: SceneObject](scene_object_type: type[T], draw: Callable[[T], ObjectDrawing]) -> None:
         """Register a stock drawing and its cleanup handler."""
-        register_scene_operation(DESKTOP_CONTEXT, scene_object_type, "draw", _scene_draw(draw))
+        handler = _scene_draw(draw)
+        register_scene_operation(DESKTOP_CONTEXT, scene_object_type, "draw", handler)
+        _stock_draw_handlers.add(handler)
         register_scene_operation(DESKTOP_CONTEXT, scene_object_type, "clear", _clear_cpu_drawing)
 
     register_draw(MeshObject, MeshRenderer.draw)
@@ -233,6 +236,7 @@ def register_scene_operations() -> None:
     register_draw(PlaneObject, draw_plane)
     register_draw(VectorObject, draw_vector)
     register_scene_operation(DESKTOP_CONTEXT, GeometryObject, "draw", _draw_generic_geometry)
+    _stock_draw_handlers.add(_draw_generic_geometry)
     register_scene_operation(DESKTOP_CONTEXT, GeometryObject, "clear", _clear_cpu_drawing)
     register_scene_operation(DESKTOP_CONTEXT, Group, "draw", _draw_group)
     register_scene_operation(DESKTOP_CONTEXT, Group, "clear", _clear_cpu_drawing)

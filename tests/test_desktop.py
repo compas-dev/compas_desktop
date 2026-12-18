@@ -3,6 +3,7 @@
 from dataclasses import replace
 from math import pi
 from threading import Event
+from unittest.mock import patch
 from xml.etree.ElementTree import parse
 
 import numpy as np
@@ -947,6 +948,171 @@ def test_native_strokes_and_round_markers_have_smooth_edges(application, samples
             assert np.count_nonzero(values == 255) > 20
             assert np.count_nonzero((values > 0) & (values < 255)) > 20
         assert np.all(pixels[:, 3] == 255)
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("samples", [0, 4])
+@pytest.mark.parametrize("volumetric", [False, True])
+def test_native_mesh_strokes_keep_their_width_and_respect_foreground_faces(application, samples, volumetric):
+    """Measure interior grid edges in both views and occlude one with a close face."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    grid = VolMesh.from_meshgrid(dx=3.0, nx=4, dy=2.0, ny=3, dz=0.5, nz=1) if volumetric else Mesh.from_meshgrid(dx=3.0, nx=4, dy=2.0, ny=3)
+    cover_mesh = Mesh.from_vertices_and_faces([[-0.15, -0.15, 0], [0.15, -0.15, 0], [0.15, 0.15, 0], [-0.15, 0.15, 0]], [[0, 1, 2, 3]])
+    scene = Scene()
+    edges = Color.from_hex("#243247")
+    surface = scene.add(grid, color=Color.from_hex("#CBD5E1"), edge_color=edges, edge_width=8, show_faces=True, show_edges=True, show_vertices=False)
+    cover = scene.add(cover_mesh, face_color=Color.green(), show=False, show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(samples=samples, initial_view=View.PERSPECTIVE, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = viewer._viewport
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        batch = next(batch for batch in viewport._drawing.components if batch.guid == surface.guid)
+        segments = batch.rows[:, :3].reshape(-1, 2, 3)
+        segments = segments[np.all(segments[:, :, 2] == segments[:, :, 2].max(), axis=1)]
+        points = segments.reshape(-1, 3)[:, :2]
+        centers = segments.mean(axis=1)[:, :2]
+        interiors = segments[np.all((points.min(axis=0) < centers) & (centers < points.max(axis=0)), axis=1)]
+        expected = np.asarray(edges.rgb255)
+
+        def project(points, image):
+            matrix = viewport._camera.matrix(viewport.width(), viewport.height())
+            clip = np.column_stack((points, np.ones(len(points)))) @ matrix.T
+            return (clip[:, :2] / clip[:, 3:] + [1, -1]) * [image.width() / 2, -image.height() / 2]
+
+        for view in (View.TOP, View.PERSPECTIVE):
+            viewer.set_view(view)
+            image = viewport.grabFramebuffer()
+            width_samples = []
+            ratio = viewport.devicePixelRatioF()
+            offsets = np.arange(-6, 6.01, 0.125)
+            for segment in interiors:
+                a, b = project(segment, image)
+                direction = (b - a) / np.linalg.norm(b - a)
+                perpendicular = np.array([-direction[1], direction[0]])
+                pixels = np.rint((a + b) / 2 + offsets[:, None] * perpendicular * ratio).astype(int)
+                matches = [np.linalg.norm(np.asarray(image.pixelColor(int(x), int(y)).getRgb()[:3]) - expected) < 30 for x, y in pixels]
+                width_samples.append(sum(matches) * 0.125)
+            assert min(width_samples) >= 7
+            assert np.median(width_samples) == pytest.approx(8, abs=0.75)
+
+        center = interiors[len(interiors) // 2].mean(axis=0)
+        eye = np.asarray(viewer.camera_settings.position)
+        foreground = center + 0.002 * (eye - center)
+        assert viewer.editor.execute(SetObjectAttribute("transformation", {cover.guid: Translation.from_vector(foreground)}))
+        assert viewer.editor.execute(SetObjectAttribute("show", {cover.guid: True}))
+        image = viewport.grabFramebuffer()
+        x, y = np.rint(project(center[None, :], image)[0]).astype(int)
+        assert image.pixelColor(int(x), int(y)).getRgb()[:3] == Color.green().rgb255
+    finally:
+        window.close()
+
+
+def test_native_opaque_strokes_batch_across_owners_and_tint_only_the_selection(application):
+    """Coalesce compatible strokes and retain each occurrence's appearance and picking."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    heights = [-0.6, -0.2, 0.2, 0.6]
+    colors = [Color.red(), Color.blue(), Color.red(), Color.green()]
+    widths = [6, 6, 6, 12]
+    occurrences = [scene.add(Line([-1, y, 0], [1, y, 0]), stroke_color=color, stroke_width=width) for y, color, width in zip(heights, colors, widths)]
+    config = ViewerConfig(appearance="light", viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = viewer._viewport
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        viewport.grabFramebuffer()
+        matrix = viewport._camera.matrix(viewport.width(), viewport.height())
+        clip = matrix @ np.array([[0, y, 0, 1] for y in heights]).T
+        ndc = clip[:2] / clip[3]
+        logical = (ndc.T + [1, -1]) * [viewport.width() / 2, -viewport.height() / 2]
+        physical = np.rint(logical * viewport.devicePixelRatioF()).astype(int)
+
+        with patch.object(GL, "glDrawArrays", wraps=GL.glDrawArrays) as draws, patch.object(GL, "glBufferData", wraps=GL.glBufferData) as uploads:
+            image = viewport.grabFramebuffer()
+            assert [call.args[1:] for call in draws.call_args_list if call.args[0] == GL.GL_LINES] == [(0, 6), (6, 2)]
+            assert [image.pixelColor(int(x), int(y)).getRgb()[:3] for x, y in physical] == [color.rgb255 for color in colors]
+
+            x, y = logical[1]
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)))
+            assert viewer.selected_object_guid == occurrences[1].guid
+            draws.reset_mock()
+            image = viewport.grabFramebuffer()
+            assert [call.args[1:] for call in draws.call_args_list if call.args[0] == GL.GL_LINES] == [(0, 2), (2, 2), (4, 2), (6, 2)]
+            uploads.assert_not_called()
+            expected = [np.asarray(color.rgb255) for color in colors]
+            expected[1] = 0.2 * expected[1] + 0.8 * np.asarray(LIGHT_THEME.selection) * 255
+            np.testing.assert_allclose([image.pixelColor(int(x), int(y)).getRgb()[:3] for x, y in physical], expected, atol=1)
+    finally:
+        window.close()
+
+
+def test_native_group_placement_updates_only_moved_mesh_buffers(application):
+    """Move, pick, undo, and redo an indexed mesh using only buffer subrange transfers."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    old, new, fixed = -1.0, 0.0, 1.0
+    group = scene.add_group("Moving assembly", transformation=Translation.from_vector([old, 0, 0]))
+    mesh = Mesh.from_vertices_and_faces([[-0.3, -0.3, 0], [0.3, -0.3, 0], [0.3, 0.3, 0], [-0.3, 0.3, 0]], [[0, 1, 2, 3]])
+    moving = scene.add(mesh, parent=group, face_color=Color.red(), show_vertices=True, vertex_color=Color.blue())
+    other = scene.add(mesh, transformation=Translation.from_vector([fixed, 0, 0]), face_color=Color.green(), show_vertices=True)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = viewer._viewport
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        viewport.grabFramebuffer()
+        before = viewer._presenter.drawing
+        part = before.ranges[moving.guid]
+        neighbor = before.ranges[other.guid]
+
+        def screen(x, y=0):
+            matrix = viewport._camera.matrix(viewport.width(), viewport.height())
+            clip = matrix @ np.array([x, y, 0, 1])
+            sx, sy = clip[:2] / clip[3]
+            return QPoint(round((sx + 1) * viewport.width() / 2), round((1 - sy) * viewport.height() / 2))
+
+        def color(image, point):
+            ratio = viewport.devicePixelRatioF()
+            return image.pixelColor(round(point.x() * ratio), round(point.y() * ratio)).getRgb()[:3]
+
+        with patch.object(GL, "glBufferData", wraps=GL.glBufferData) as full, patch.object(GL, "glBufferSubData", wraps=GL.glBufferSubData) as partial:
+            move = Translation.from_vector([new, 0, 0])
+            assert viewer.editor.execute(SetObjectAttribute("transformation", {group.guid: move}))
+            moved = viewer._presenter.drawing
+            image = viewport.grabFramebuffer()
+            assert color(image, screen(new)) == Color.red().rgb255
+            assert color(image, screen(new - 0.3, -0.3)) == Color.blue().rgb255
+            assert color(image, screen(old)) == (0, 0, 0)
+            assert color(image, screen(fixed)) == Color.green().rgb255
+            np.testing.assert_allclose(moved.vertices[part.start : part.stop, 0], before.vertices[part.start : part.stop, 0] + 1, atol=1e-7)
+            np.testing.assert_array_equal(moved.vertices[neighbor.start : neighbor.stop], before.vertices[neighbor.start : neighbor.stop])
+            assert viewer._presenter.placement_updates == {moving.guid}
+            assert sum(call.args[2] for call in partial.call_args_list) == (6 + 8 + 4) * 6 * 4 + 4 * 8 * 4 + 4 * 4 * 4
+            QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=screen(new))
+            assert viewer.selected_object_guid == moving.guid
+
+            viewer.select_objects(())
+            assert viewer.editor.undo()
+            image = viewport.grabFramebuffer()
+            assert color(image, screen(old)) == Color.red().rgb255
+            assert color(image, screen(new)) == (0, 0, 0)
+            assert viewer.editor.redo()
+            assert color(viewport.grabFramebuffer(), screen(new)) == Color.red().rgb255
+            full.assert_not_called()
     finally:
         window.close()
 

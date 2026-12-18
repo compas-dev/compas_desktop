@@ -4,6 +4,7 @@ from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from enum import IntEnum
 from itertools import chain
 from typing import TYPE_CHECKING
@@ -18,13 +19,17 @@ from .snap_query import SnapQuery
 from .window_picking import WindowPicker
 
 if TYPE_CHECKING:
+    from compas.geometry import Transformation
+
     from ..config import GridSettings
+    from .edge_surfaces import EdgeSurfaces
     from .gaussian_drawing import GaussianDrawing
     from .snap_query import AnchorLine
     from .snap_query import AnchorPoints
 
 type VertexRows = NDArray[np.float32]
 type FaceVertexKeys = tuple[tuple[int, ...], ...]
+type ObjectPlacement = Callable[["Transformation"], ObjectDrawing]
 
 _LINE_PICK_RADIUS = 4.0  # Logical pixels from the projected centerline.
 
@@ -68,6 +73,8 @@ class ComponentDrawing:
         Whether point markers are circular. The default marker is square.
     round_caps
         Whether strokes have round ends that overlap at adjacent section segments.
+    edge_surfaces
+        Optional support points from the incident triangles of each stroke segment.
 
     Examples
     --------
@@ -88,6 +95,7 @@ class ComponentDrawing:
     snap_enabled: bool = True
     round_points: bool = False
     round_caps: bool = False
+    edge_surfaces: "EdgeSurfaces | None" = field(default=None, compare=False, repr=False)
 
     def pick_depth(self, matrix: VertexRows, screen: NDArray[np.float64], viewport: NDArray[np.float64]) -> float:
         """Return the closest projected depth of a direct hit, or infinity.
@@ -231,7 +239,7 @@ class ObjectDrawing:
     splats: tuple["GaussianDrawing", ...] = ()
 
     def wireframe(self) -> tuple[ComponentDrawing, ...]:
-        """Combine native drawing channels with the supplied source edges.
+        """Combine native channels and source edges for display without their incident faces.
 
         Returns
         -------
@@ -249,7 +257,8 @@ class ObjectDrawing:
 
         """
         outline = self.face_outline() if self.face_outline is not None else None
-        return (outline, *self.components) if outline is not None else self.components
+        components = tuple(replace(batch, edge_surfaces=None) if batch.edge_surfaces is not None else batch for batch in self.components)
+        return (outline, *components) if outline is not None else components
 
 
 @dataclass(frozen=True, slots=True)

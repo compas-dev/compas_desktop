@@ -302,6 +302,8 @@ class DocumentEditor:
     def seek(self, position: int) -> bool:
         """Move to a timeline position and publish the combined document change.
 
+        A scene edit takes priority over placement-only changes.
+
         Parameters
         ----------
         position
@@ -356,7 +358,7 @@ class DocumentEditor:
                 changes.add(change)
         finally:
             if changes:
-                order = (DocumentChange.SCENE, DocumentChange.ANNOTATIONS, DocumentChange.ITEMS, DocumentChange.OBJECT_NAME, DocumentChange.SAVED_VIEWS)
+                order = (DocumentChange.SCENE, DocumentChange.PLACEMENT, DocumentChange.ANNOTATIONS, DocumentChange.ITEMS, DocumentChange.OBJECT_NAME, DocumentChange.SAVED_VIEWS)
                 self._notify(next(change for change in order if change in changes))
         return bool(changes)
 
