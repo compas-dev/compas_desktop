@@ -61,4 +61,19 @@ On the shared edged scene, 12 matched clicks at an 829 × 773 framebuffer gave a
 | 5,000 shared boxes with edges | 29 | 34 |
 | 5,000 unique boxes with edges | 29 | 34 |
 
-In the wide-window workload, the exact rectangle query remains the largest cost. That window selected 3717 of the 5000 boxes.
+At this checkpoint, the exact rectangle query was the largest cost for the window that selected 3717 of the 5000 boxes.
+
+## Wide rectangle selection
+
+The picker accepts a batch from its bounds when the padded projection lies fully inside the window, the batch lies inside the camera's depth range, and a projected primitive is drawable. It uses the exact tests for other candidates and combines all batch results in drawing order.
+
+The native comparison against `621dadd` used Core `677a3958`, an 829 × 773 framebuffer, and 12 releases per workload. The selected object counts matched in each pair.
+
+| Workload | Selected objects | Rectangle query p95 (ms) | Rectangle release p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Shared boxes, small window | 49 | 69 → 63 | 76 → 70 |
+| Shared boxes, wide window | 3717 | 514 → 104 | 666 → 262 |
+| Unique boxes, wide window | 3717 | 542 → 134 | 675 → 269 |
+| 500,000 triangles | 1 | 212 → 215 | 231 → 233 |
+
+The next milestone is to compare indexed geometry and instancing on the dense mesh and on the shared and unique box scenes using cold-load time, peak memory, and placement upload size.

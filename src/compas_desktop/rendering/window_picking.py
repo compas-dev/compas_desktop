@@ -62,6 +62,41 @@ class WindowPicker:
         [True, False]
 
         """
+        overlaps, _ = self.classify_batches(positions, padding)
+        return overlaps
+
+    def classify_batches(
+        self,
+        positions: Sequence[NDArray[np.float32]],
+        padding: NDArray[np.float64],
+        counts: Sequence[int] | None = None,
+    ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        """Find candidate batches and certify any fully inside the window.
+
+        Parameters
+        ----------
+        positions
+            Nonempty world-space XYZ arrays, one per batch.
+        padding
+            Signed half-widths in logical pixels. Use zero for faces.
+        counts
+            Vertices per primitive for each batch. With no counts, only test overlap.
+
+        Returns
+        -------
+        tuple[NDArray[np.bool_], NDArray[np.bool_]]
+            The possible overlaps and the definite matches. A definite match needs
+            both containment and a drawable primitive.
+
+        Examples
+        --------
+        >>> picker = WindowPicker(np.eye(4, dtype=np.float32), (100, 100), ((40, 40), (60, 60)), True)
+        >>> positions = [np.zeros((1, 3), dtype=np.float32), np.zeros((2, 3), dtype=np.float32)]
+        >>> overlaps, matches = picker.classify_batches(positions, np.ones(2), [1, 2])
+        >>> overlaps.tolist(), matches.tolist()
+        ([True, True], [True, False])
+
+        """
         minimum = np.array([batch.min(axis=0) for batch in positions])
         maximum = np.array([batch.max(axis=0) for batch in positions])
         corners = np.where(_BOX_CORNERS, maximum[:, None, :], minimum[:, None, :])
@@ -70,12 +105,36 @@ class WindowPicker:
         # With positive w, the projected corners bound the whole box, including depth-clipped geometry.
         w = clip[..., 3:4]
         viewport = np.asarray(self.viewport) / 2
-        screen = viewport + viewport * np.array([1, -1]) * clip[..., :2] / np.where(w > 0, w, 1.0)
-        reliable = (w > 0).all(axis=(1, 2)) & np.isfinite(screen).all(axis=(1, 2)) & np.isfinite(padding)
+        scale = viewport * np.array([1, -1])
+        screen = viewport + scale * clip[..., :2] / np.where(w > 0, w, 1.0)
+        screen_min, screen_max = screen.min(axis=1), screen.max(axis=1)
+        reliable = (w > 0).all(axis=(1, 2)) & (np.isfinite(screen_min) & np.isfinite(screen_max)).all(axis=1) & np.isfinite(padding)
         lower, upper = np.asarray(self.bounds)
-        margin = padding[:, None] + 1.0
-        overlap = ((screen.max(axis=1) >= lower - margin) & (screen.min(axis=1) <= upper + margin)).all(axis=1)
-        return ~reliable | overlap
+        margin = np.abs(padding[:, None]) + 1.0
+        overlaps = ~reliable | ((screen_max >= lower - margin) & (screen_min <= upper + margin)).all(axis=1)
+        if counts is None:
+            return overlaps, np.zeros_like(overlaps)
+
+        # Near either depth plane, let the exact picker decide whether anything is drawable.
+        within_depth = (np.abs(clip[..., 2]) < w[..., 0] * (1 - 1e-7)).all(axis=1)
+        contained = reliable & within_depth & (padding >= 0) & ((screen_min >= lower + margin) & (screen_max <= upper - margin)).all(axis=1)
+        primitive_sizes = np.asarray(counts)
+        # Contained point centers are already drawable. A stroke or face may collapse in projection.
+        for count in (2, 3):
+            indices = np.flatnonzero(contained & (primitive_sizes == count))
+            if len(indices):
+                samples = np.array([positions[int(index)][:count] for index in indices]).reshape(-1, 3)
+                sample_clip = (np.column_stack((samples, np.ones(len(samples)))) @ self.matrix.T).reshape(-1, count, 4)
+                sample_w = sample_clip[..., 3:4]
+                projected = viewport + scale * sample_clip[..., :2] / np.where(sample_w > 0, sample_w, 1.0)
+                edge = projected[:, 1] - projected[:, 0]
+                if count == 2:
+                    visible = (np.abs(edge) > 1e-7).any(axis=1)
+                else:
+                    other = projected[:, 2] - projected[:, 0]
+                    visible = np.abs(edge[:, 0] * other[:, 1] - edge[:, 1] * other[:, 0]) > 1e-7
+                contained[indices] = visible & (np.abs(sample_clip[..., 2]) < sample_w[..., 0]).all(axis=1)
+        return overlaps, contained
 
     def matches(self, positions: NDArray[np.float32], count: int, *, size: float | None = None, round_points: bool = False, round_caps: bool = False) -> bool | None:
         """Test the part of a batch inside the camera's depth range.

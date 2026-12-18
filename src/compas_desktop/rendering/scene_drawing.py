@@ -515,6 +515,8 @@ class SceneDrawing:
     def pick_window(self, matrix: NDArray[np.float32], start: tuple[float, float], end: tuple[float, float], width: int, height: int) -> tuple[UUID, ...]:
         """Select drawn occurrences, including their section fills, with a window.
 
+        Accept fully contained batches with a drawable primitive before testing other candidates.
+
         Parameters
         ----------
         matrix
@@ -556,18 +558,19 @@ class SceneDrawing:
         batches = [batch for batch in chain(faces, components) if len(batch[1])]
         heads = self.arrowheads(matrix, (width, height))
         candidates = None
+        contained = np.zeros(len(batches), dtype=bool)
         if len(batches) > 1:
-            padding = np.array([abs(size) / 2 if size is not None else 0.0 for _, _, _, size, _, _ in batches])
-            overlaps = picker.overlaps_batches([batch[1] for batch in batches], padding)
+            padding = np.array([size / 2 if size is not None else 0.0 for _, _, _, size, _, _ in batches])
+            overlaps, contained = picker.classify_batches([batch[1] for batch in batches], padding, [batch[2] for batch in batches])
             candidates = {batch[0] for batch, overlap in zip(batches, overlaps, strict=True) if overlap}
             candidates.update(head.guid for head in heads)
             candidates.update(batch.guid for batch in self.splats)
         matches: dict[UUID, list[bool]] = {}
         # Keep every batch of a candidate occurrence so its exact contour and selection order are preserved.
-        for guid, positions, count, size, round_points, round_caps in batches:
+        for index, (guid, positions, count, size, round_points, round_caps) in enumerate(batches):
             if candidates is not None and guid not in candidates:
                 continue
-            match = picker.matches(positions, count, size=size, round_points=round_points, round_caps=round_caps)
+            match = True if contained[index] else picker.matches(positions, count, size=size, round_points=round_points, round_caps=round_caps)
             if match is not None:
                 matches.setdefault(guid, []).append(match)
         for head in heads:

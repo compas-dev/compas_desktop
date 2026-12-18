@@ -339,6 +339,44 @@ def test_window_picking_filters_distant_batches_and_keeps_wide_and_near_clipped_
     assert len(tested) == 2
 
 
+@pytest.mark.parametrize("crossing", [False, True])
+def test_window_picking_accepts_contained_geometry_without_reordering_hits(monkeypatch, crossing):
+    """Keep projection-degenerate and depth-clipped batches on the exact path."""
+    scene = Scene()
+    edge_on = scene.add(Mesh.from_vertices_and_faces([[0, -0.2, -0.1], [0, 0.2, -0.1], [0, -0.2, 0.2]], [[0, 1, 2]]), show_edges=True)
+    box = scene.add(Box(0.2, 0.2, 0.2), transformation=Translation.from_vector([-0.15, 0, 0]))
+    scene.add(Point(0, 0, 1.2))
+    marker = scene.add(Point(0.2, 0, 0), point_size=6)
+    stroke = scene.add(Line([-0.8, 0.2, 0], [0.8, 0.2, 0]))
+    drawing = SceneRenderer().draw(scene)
+    matrix = np.eye(4, dtype=np.float32)
+    corners = ((30, 30), (70, 70))
+    start, end = corners[::-1] if crossing else corners
+    expected = (box.guid, edge_on.guid, marker.guid)
+    if crossing:
+        expected += (stroke.guid,)
+
+    exact_matches = WindowPicker.matches
+    tested = []
+
+    def record_match(picker, positions, count, **kwargs):
+        tested.append(positions)
+        return exact_matches(picker, positions, count, **kwargs)
+
+    monkeypatch.setattr(WindowPicker, "matches", record_match)
+    assert drawing.pick_window(matrix, start, end, 100, 100) == expected
+    span = drawing.ranges[box.guid]
+    assert not any(np.shares_memory(positions, drawing.vertices[span.start : span.stop]) for positions in tested)
+
+    classify = WindowPicker.classify_batches
+
+    def classify_without_containment(picker, positions, padding, counts=None):
+        return classify(picker, positions, padding)
+
+    monkeypatch.setattr(WindowPicker, "classify_batches", classify_without_containment)
+    assert drawing.pick_window(matrix, start, end, 100, 100) == expected
+
+
 def test_click_filter_keeps_marker_width_and_nearby_line_endpoints(monkeypatch):
     """Filter a distant batch while preserving marker hits and thin-line fallback."""
     scene = Scene()
