@@ -20,6 +20,7 @@ See [Customisation](../customisation/index.md) for application layouts, actions,
 | [Mixed Geometry](mixed-geometry.md) | Curves, surfaces, a mesh, and reference geometry. |
 | [Analytic Solids](analytic-solids.md) | Analytic solids, geometric edges, and box vertices. |
 | [Boundary Representations](boundary-representations.md) | A capped cylinder and a trimmed face with a circular hole. |
+| [Classic Meshes](classic-meshes.md) | The Stanford Bunny, Stanford Dragon, and Utah Teapot. |
 | [Graphs](graphs.md) | Graph nodes and edges with independent display settings. |
 | [Gaussian Splats](gaussian-splats.md) | A synthetic ring, a bundled SPZ sample, and a comparison with nominal geometry. |
 | [Volumetric Meshes](volumetric-meshes.md) | Volumetric cells and their unique faces, edges, and vertices. |

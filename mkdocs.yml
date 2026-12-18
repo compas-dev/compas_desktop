@@ -7,6 +7,9 @@ repo_url: https://github.com/compas-dev/compas_desktop
 exclude_docs: |
   __pycache__/
 
+not_in_nav: |
+  /customisation/examples.md
+
 extra_css:
   - stylesheets/examples.css
   - stylesheets/display-settings.css
@@ -105,6 +108,12 @@ nav:
       - First Steps: getting-started/first-steps.md
       - Working with Scenes: getting-started/working-with-scenes.md
       - Display Settings: getting-started/display-settings.md
+  - Customisation:
+      - Overview: customisation/index.md
+      - Window Layouts: customisation/window-layouts.md
+      - Actions: customisation/actions.md
+      - Sidebar Panels: customisation/sidebar-panels.md
+      - Appearance and Viewport: customisation/appearance.md
   - Examples:
       - Overview: examples/index.md
       - Hello World: examples/hello-world.md
@@ -117,6 +126,7 @@ nav:
           - Mixed Geometry: examples/mixed-geometry.md
           - Analytic Solids: examples/analytic-solids.md
           - Boundary Representations: examples/boundary-representations.md
+          - Classic Meshes: examples/classic-meshes.md
           - Graphs: examples/graphs.md
           - Gaussian Splats: examples/gaussian-splats.md
           - Volumetric Meshes: examples/volumetric-meshes.md
@@ -127,14 +137,7 @@ nav:
           - Floating Action Buttons: examples/customisation/floating-action-buttons.md
           - Mesh Colormap and Color Scale: examples/customisation/mesh-colormap-and-color-scale.md
           - Additional Menu: examples/customisation/additional-menu.md
-  - Customisation:
-      - Overview: customisation/index.md
-      - Window Layouts: customisation/window-layouts.md
-      - Actions: customisation/actions.md
-      - Sidebar Panels: customisation/sidebar-panels.md
-      - Appearance and Viewport: customisation/appearance.md
-      - Examples: customisation/examples.md
-  - Reference:
+  - References:
       - Overview: reference/index.md
       - compas_desktop: reference/compas_desktop.md
       - compas_desktop.assets: reference/compas_desktop.assets.md
