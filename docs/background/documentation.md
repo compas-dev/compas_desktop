@@ -33,6 +33,25 @@ git diff --check
 
 The tests use Qt's offscreen platform by default. On a macOS desktop, run `QT_QPA_PLATFORM=cocoa uv run pytest` to verify the visible OpenGL window. GUI-only statements in docstring examples use `# doctest: +SKIP` and describe the context in which to run them.
 
+## Benchmark viewport performance
+
+Run each workload in a separate process in a native desktop session. Keep the viewport and display settings comparable between runs. The stock Viewer opens with the sidebar visible and the grid hidden.
+
+```sh
+uv run python benchmarks/viewport.py mesh-faces > mesh-faces.json
+uv run python benchmarks/viewport.py shared-faces > shared-faces.json
+uv run python benchmarks/viewport.py shared-edges > shared-edges.json
+uv run python benchmarks/viewport.py unique-edges > unique-edges.json
+```
+
+The mesh workload has 500,000 triangles. The collection workloads have 5,000 boxes and 60,000 triangles each. The shared cases place one Core Box repeatedly. The unique case gives each box a distinct width and its own Core item. Use `--help` for controls over workload size, window size, multisampling, and the number of trials.
+
+The report measures CPU time spent submitting frames during orbit and after placement edits. These measurements use the normal viewport paint path and exclude presentation and framebuffer readback. Placement edit, click, and rectangle-selection timings measure synchronous work in the Viewer, including sidebar updates. Rectangle timing starts at release. The report also records scene construction, CPU drawing preparation, upload submission, CPU selection queries, and draw calls in a separate diagnostic frame. Upload bytes count full and partial buffer transfers submitted through `glBufferData` and `glBufferSubData`. Peak process memory measures system RAM on macOS and Linux.
+
+Each timed operation records its sample count, raw timings, p50, and p95. The p50 is the median. The p95 is the duration that about 95% of observations finish within. Compare both to see whether a change improves typical response, slow interactions, or both. Repeat startup measurements in fresh processes when comparing cold loads.
+
+The initial Apple M1 Max baseline is in `benchmarks/baselines/macos-m1-max-948c066.json`. Reproduce its sample counts with `--trials 20 --edits 3` for each workload.
+
 ## Check distributions
 
 ```sh
