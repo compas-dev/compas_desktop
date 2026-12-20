@@ -4,12 +4,12 @@ Select an occurrence in the **Scene** tab to see the editable controls for its g
 
 ## Default colors
 
-The base color defaults to blue-gray. Faces and surface fills inherit it. Automatic edge and stroke colors mix a light base 40% toward black and a dark base 25% toward white. Vertex and endpoint markers use a 50% mix in the same direction. Changing the base color updates its automatic channels.
+The base color defaults to blue-gray. Faces and surface fills inherit it. Automatic edge and line colors mix a light base 40% toward black and a dark base 25% toward white. Vertex and endpoint markers use a 50% mix in the same direction. Changing the base color updates its automatic channels.
 
 | Scene channel | Default base | Example dark base |
 | --- | --- | --- |
 | Base color, faces, and fills | <span class="color-swatch" style="background-color: #AAB8C8" aria-hidden="true"></span> `#AAB8C8` | <span class="color-swatch" style="background-color: #32455C" aria-hidden="true"></span> `#32455C` |
-| Automatic edges and strokes | <span class="color-swatch" style="background-color: #666E78" aria-hidden="true"></span> `#666E78` | <span class="color-swatch" style="background-color: #657485" aria-hidden="true"></span> `#657485` |
+| Automatic edges and lines | <span class="color-swatch" style="background-color: #666E78" aria-hidden="true"></span> `#666E78` | <span class="color-swatch" style="background-color: #657485" aria-hidden="true"></span> `#657485` |
 | Automatic vertices and endpoints | <span class="color-swatch" style="background-color: #555C64" aria-hidden="true"></span> `#555C64` | <span class="color-swatch" style="background-color: #98A2AE" aria-hidden="true"></span> `#98A2AE` |
 
 Text, arrows, and permanent dimensions default to magenta <span class="color-swatch" style="background-color: #FF00FF" aria-hidden="true"></span> `#FF00FF`. These swatches and the previews below use the automatic-color defaults in Core revision `d7cbb95`.
@@ -91,23 +91,23 @@ Use **View → Viewport Colors…** to override the background, grid, axes, or s
 
 Select **Survey point** in the bundled example to edit the marker's **Point size**, **Base color**, and **Visible** settings. Standalone points and point clouds use round markers. Point size is the diameter in logical pixels.
 
-Select **Survey line** to edit **Stroke width**, **Stroke color**, **Base color**, and **Visible**. A one-pixel stroke can be picked by clicking within four logical pixels of its centerline.
+Select **Survey line** to edit **Line width**, **Line color**, **Base color**, and **Visible**. A one-pixel line can be picked by clicking within four logical pixels of its centerline.
 
-Stroke edges and round point marker outlines are antialiased at the framebuffer's pixel scale. The stroke width and point size still set the nominal size used for drawing and picking.
+Line edges and round point marker outlines are antialiased at the framebuffer's pixel scale. Line width and point size still set the nominal size used for drawing and picking.
 
-Select **Survey circle** or **Survey ellipse** to edit the stroke and center marker independently. The stroke uses **Stroke color** and **Stroke width**. The optional center marker starts hidden and uses **Center color** and **Center size**.
+Select **Survey circle** or **Survey ellipse** to edit the outline and center marker independently. The outline uses **Show lines**, **Line color**, and **Line width**. The optional center marker starts hidden and uses **Center color** and **Center size**.
 
-Select **Survey arc** to edit **Visible**, **Base color**, and **Stroke width**. **Show endpoints** toggles the start and end markers. **Endpoint color** and **Endpoint size** style them. The example enables the markers. Coincident endpoints appear as a single marker. The saved scene retains the analytic arc, including its frame, radius, and endpoint angles.
+Select **Survey arc** to edit **Visible**, **Base color**, and **Line width**. **Show endpoints** toggles the start and end markers. **Endpoint color** and **Endpoint size** style them. The example enables the markers. Coincident endpoints appear as a single marker. The saved scene retains the analytic arc, including its frame, radius, and endpoint angles.
 
-Select **Survey parabola** or **Survey hyperbola** to edit the stroke and its displayed span. **Start parameter** and **End parameter** default to `-1` and `1`. They use local x-coordinates for a parabola and hyperbolic parameters for a hyperbola. **Show endpoints** displays the ends of that span. Each Core hyperbola represents one signed branch. To display both branches, add one occurrence for each sign.
+Select **Survey parabola** or **Survey hyperbola** to edit the line style and the displayed span. **Start parameter** and **End parameter** default to `-1` and `1`. They use local x-coordinates for a parabola and hyperbolic parameters for a hyperbola. **Show endpoints** displays the ends of that span. Each Core hyperbola represents one signed branch. To display both branches, add one occurrence for each sign.
 
-Select **Survey polyline** to edit its ordered path's **Stroke color** and **Stroke width**. **Survey polygon** has independent **Show fill** and **Show boundary** controls, with **Base color** for the fill and **Boundary color** and **Boundary width** for the perimeter. Wireframe displays the original perimeter for a polygon with a visible fill.
+Select **Survey polyline** to edit its ordered path's **Line color** and **Line width**. **Survey polygon** has independent **Show fill** and **Show boundary** controls, with **Base color** for the fill and **Boundary color** and **Boundary width** for the perimeter. Wireframe displays the original perimeter for a polygon with a visible fill.
 
 Select **Survey polygonal surface** to edit its vertex, edge, and face visibility and key sets. The two quads share one real edge. Wireframe shows that edge and their perimeters. Shaded modes triangulate the visible faces for drawing, and scene files retain the original face loops.
 
 ## Parametric curves and surfaces
 
-Open **Parametric curves** to try a Bézier and a LineCurve. **Resolution** sets the number of stroke segments over the native parameter domain. The stroke and endpoint markers can be shown independently. The Viewer also draws NURBS curves through the active Core NURBS backend. Saved scenes retain the analytic curves.
+Open **Parametric curves** to try a Bézier and a LineCurve. **Resolution** sets the number of line segments over the native parameter domain. **Show lines** and **Show endpoints** can be toggled independently. The Viewer also draws NURBS curves through the active Core NURBS backend. Saved scenes retain the analytic curves.
 
 Open **Parametric surfaces** to try a planar patch and a smoothly lit cylindrical surface. **Show fill**, **Show boundary**, and **Show isocurves** control their drawing independently. **Show boundary** includes geometric edges and periodic seams, using the **Boundary color** and **Boundary width** for both. **U resolution** and **V resolution** set the sampling along the native parameter directions. Surfaces with a periodic axis use at least three intervals around each loop and at least two along a nonperiodic axis to span possible poles. Wireframe outlines filled surfaces with their boundaries and seams and also shows any enabled interior isocurves. Conical, spherical, toroidal, and NURBS surfaces use the same settings. NURBS evaluation uses the active Core backend. Saved scenes retain the analytic surfaces. To display polygon faces and edges, add the result of `surface.to_polygonal_surface()` to the scene.
 

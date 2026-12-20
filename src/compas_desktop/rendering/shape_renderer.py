@@ -45,7 +45,7 @@ def draw_shape(target: "ShapeObject") -> ObjectDrawing:
     Examples
     --------
     >>> from compas.scene import Scene
-    >>> occurrence = Scene().add(Cylinder(1, 2), u_resolution=12)
+    >>> occurrence = Scene().add(Cylinder(1, 2), uresolution=12)
     >>> drawing = draw_shape(occurrence)
     >>> drawing.faces.shape
     (144, 6)
@@ -56,7 +56,7 @@ def draw_shape(target: "ShapeObject") -> ObjectDrawing:
     shape = target.shape
     if isinstance(shape, Box):
         return draw_box(target)
-    nu, nv = target.u_resolution, target.v_resolution
+    nu, nv = target.uresolution, target.vresolution
     transformation = target.worldtransformation
     faces = np.empty((0, 6), dtype=np.float32)
     normals = None
@@ -74,8 +74,8 @@ def draw_shape(target: "ShapeObject") -> ObjectDrawing:
             normals = transform_normals(corner_normals, transformation)
 
     edges = None
-    if (target.show_edges or target.show_fill) and target.edge_width > 0:
-        edges = sampled_strokes(target, _shape_paths(shape, nu, nv), channel_color(target, "edge_color"), target.edge_width)
+    if (target.show_edges or target.show_fill) and target.edgewidth > 0:
+        edges = sampled_strokes(target, _shape_paths(shape, nu, nv), channel_color(target, "edgecolor"), target.edgewidth)
     components = (edges,) if target.show_edges and edges is not None else ()
     outline = (lambda: edges) if edges is not None and target.show_fill and not target.show_edges else None
     return ObjectDrawing(faces, components, outline, normals)

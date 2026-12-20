@@ -25,6 +25,7 @@ from compas.colors import ColorDict
 from compas.colors.color import ColorError
 from compas.geometry import Point
 
+from ..scene_setting_labels import setting_words
 from .dialogs import color_swatch
 
 FieldKind = Literal["boolean", "components", "keys", "color", "color_dict", "integer", "number", "point", "text", "readonly"]
@@ -88,7 +89,9 @@ def _label(name: str) -> str:
     --------
     >>> _label("show_edges")
     'Show edges'
-    >>> _label("u_resolution")
+    >>> _label("pointsize")
+    'Point size'
+    >>> _label("uresolution")
     'U resolution'
 
     """
@@ -96,7 +99,7 @@ def _label(name: str) -> str:
         return "Visible"
     if name == "color":
         return "Base color"
-    return name.replace("_", " ").capitalize()
+    return setting_words(name).capitalize()
 
 
 def _component_keys(value: str) -> list[object]:

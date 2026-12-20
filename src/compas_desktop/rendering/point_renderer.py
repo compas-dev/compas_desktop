@@ -68,12 +68,12 @@ def draw_point(target: PointObject) -> ObjectDrawing:
     --------
     >>> from compas.geometry import Point
     >>> from compas.scene import Scene
-    >>> occurrence = Scene().add(Point(1.0, 0.0, 0.0), point_size=8)
+    >>> occurrence = Scene().add(Point(1.0, 0.0, 0.0), pointsize=8)
     >>> draw_point(occurrence).components[0].size
     8.0
 
     """
-    marker = point_component(target, (target.point,), target.point_size, round_points=True)
+    marker = point_component(target, (target.point,), target.pointsize, round_points=True)
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (marker,), anchors=AnchorPoints(target.guid, "point", marker.rows[:, :3]))
 
 
@@ -93,7 +93,7 @@ def draw_pointcloud(target: PointcloudObject) -> ObjectDrawing:
     Examples
     --------
     >>> from compas.geometry import Pointcloud
-    >>> occurrence = PointcloudObject(Pointcloud([[0, 0, 0], [1, 0, 0]]), point_size=3)
+    >>> occurrence = PointcloudObject(Pointcloud([[0, 0, 0], [1, 0, 0]]), pointsize=3)
     >>> draw_pointcloud(occurrence).components[0].rows.shape
     (2, 6)
 
@@ -106,4 +106,4 @@ def draw_pointcloud(target: PointcloudObject) -> ObjectDrawing:
     rows = np.empty((len(points), 6), dtype=np.float32)
     rows[:, :3] = points
     rows[:, 3:] = (target.color or Color.white()).rgb
-    return ObjectDrawing(faces, (ComponentDrawing(target.guid, Primitive.POINTS, rows, target.point_size, snap_enabled=False, round_points=True),))
+    return ObjectDrawing(faces, (ComponentDrawing(target.guid, Primitive.POINTS, rows, target.pointsize, snap_enabled=False, round_points=True),))

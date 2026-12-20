@@ -1004,7 +1004,7 @@ class Viewer:
         if not isinstance(occurrence, MeshObject):
             raise TypeError("Vertex colormaps require a mesh scene object.")
         values = vertex_scalars(occurrence.mesh, source)
-        vertex_color = cast(ColorDict, occurrence.vertex_color)
+        vertex_color = cast(ColorDict, occurrence.vertexcolor)
         default = getattr(vertex_color, "default_override", vertex_color.default)
         colors = map_vertex_colors(values, colormap, value_range, default)
         return self.editor.execute(SetMeshVertexColors(occurrence.guid, colors, True), label="Color mesh by vertex data")

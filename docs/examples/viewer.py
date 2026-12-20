@@ -32,12 +32,12 @@ scene.add(
     show_vertices=True,
 )
 
-scene.add(Point(3, 0, 0), point_size=10)
+scene.add(Point(3, 0, 0), pointsize=10)
 
 scene.add(
     Line([-1, -1, 0], [2, -1, 0]),
     name="Survey line",
-    stroke_width=1,
+    linewidth=1,
 )
 
 scene.add(Circle(2.0, frame=Frame([2, 1, 0])))
@@ -51,16 +51,16 @@ scene.add(
     ellipse,
     name="Survey ellipse",
     color="3C6BAA",
-    stroke_width=3,
+    linewidth=3,
 )
 
 scene.add(
     Arc(0.65, pi / 6, 4 * pi / 3, frame=Frame([-1.9, -1.5, 0])),
     name="Survey arc",
     color="9C426C",
-    stroke_width=3,
+    linewidth=3,
     show_endpoints=True,
-    endpoint_size=9,
+    endpointsize=9,
 )
 
 parabola = Parabola(0.45, frame=Frame([-3.3, -2.4, 0]))
@@ -68,9 +68,9 @@ scene.add(
     parabola,
     name="Survey parabola",
     color="AF7631",
-    stroke_width=3,
+    linewidth=3,
     show_endpoints=True,
-    endpoint_size=8,
+    endpointsize=8,
 )
 
 hyperbola = Hyperbola(
@@ -83,16 +83,16 @@ scene.add(
     hyperbola,
     name="Survey hyperbola",
     color="8357AC",
-    stroke_width=3,
-    start_parameter=-1.4,
-    end_parameter=1.4,
+    linewidth=3,
+    startparameter=-1.4,
+    endparameter=1.4,
 )
 
 scene.add(
     Polyline([[-3.5, -1, 0], [-3, 0, 0], [-2, -0.5, 0]]),
     name="Survey polyline",
     color="D18A34",
-    stroke_width=3,
+    linewidth=3,
 )
 
 scene.add(
@@ -108,8 +108,8 @@ scene.add(
     ),
     name="Survey polygon",
     color="97A7DC",
-    boundary_color="475986",
-    boundary_width=2,
+    boundarycolor="475986",
+    boundarywidth=2,
 )
 
 surface = PolygonalSurface(
@@ -128,7 +128,7 @@ scene.add(
     name="Survey polygonal surface",
     color="719D71",
     show_edges=True,
-    edge_width=2,
+    edgewidth=2,
 )
 
 curves = scene.add_group("Parametric curves")
@@ -145,9 +145,9 @@ curves.add(
     name="Survey Bézier",
     color="4BADAB",
     resolution=32,
-    stroke_width=3,
+    linewidth=3,
     show_endpoints=True,
-    endpoint_size=8,
+    endpointsize=8,
 )
 line_curve = LineCurve([2.15, 2.45, 0.2], [3.25, 2.95, 0.55])
 curves.add(
@@ -155,7 +155,7 @@ curves.add(
     name="Survey line curve",
     color="BB70A4",
     resolution=1,
-    stroke_width=2,
+    linewidth=2,
     show_endpoints=True,
 )
 
@@ -165,40 +165,40 @@ surfaces.add(
     patch,
     name="Planar patch",
     color="586CB1",
-    boundary_color="B5C7FF",
-    boundary_width=2,
-    u_resolution=3,
-    v_resolution=2,
+    boundarycolor="B5C7FF",
+    boundarywidth=2,
+    uresolution=3,
+    vresolution=2,
 )
 cylinder = CylindricalSurface(0.48, frame=Frame([4.15, 1.75, 0.1]))
 surfaces.add(
     cylinder,
     name="Cylinder surface",
     color="368E84",
-    boundary_color="93DBCE",
-    isocurve_color="70BDB2",
-    u_resolution=48,
-    v_resolution=3,
+    boundarycolor="93DBCE",
+    isocurvecolor="70BDB2",
+    uresolution=48,
+    vresolution=3,
 )
 
 references = scene.add_group("Reference geometry")
 references.add(
     Frame([-2, -2.4, 0]),
     name="Reference frame",
-    axis_length=0.8,
-    axis_width=3,
+    axislength=0.8,
+    axiswidth=3,
     show_origin=True,
-    origin_size=7,
+    originsize=7,
 )
 references.add(
     Plane([0, -2.55, 0], [0, 0.25, 1]),
     name="Reference plane",
-    base_size=1.1,
-    boundary_color="80ACC7",
-    normal_color="80ACC7",
+    basesize=1.1,
+    boundarycolor="80ACC7",
+    normalcolor="80ACC7",
     color="506D86",
-    boundary_width=2,
-    normal_width=2,
+    boundarywidth=2,
+    normalwidth=2,
     show_normal=True,
 )
 references.add(
@@ -206,9 +206,9 @@ references.add(
     name="Reference vector",
     anchor=Point(3.4, -1.55, 0),
     color="E7A94C",
-    stroke_width=3,
+    linewidth=3,
     show_anchor=True,
-    anchor_size=7,
+    anchorsize=7,
 )
 
 Viewer(SceneDocument(scene)).show()

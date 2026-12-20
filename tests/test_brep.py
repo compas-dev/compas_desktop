@@ -47,7 +47,7 @@ def test_brep_archive_preserves_trimmed_topology_and_legacy_binding(tmp_path, ex
     assert restored.brep is old.geometry and restored.brep.guid == trimmed.brep.guid
     assert restored.brep.units == "mm" and len(restored.brep.faces[0].loops) == 2
     assert restored.brep.area == pytest.approx(trimmed.brep.area)
-    assert restored.show_edges and restored.show_vertices and restored.vertex_color == Color.from_hex("#FFCC80")
+    assert restored.show_edges and restored.show_vertices and restored.vertexcolor == Color.from_hex("#FFCC80")
 
     renderer = SceneRenderer()
     drawing = renderer.draw(loaded, include=frozenset({restored.guid}))

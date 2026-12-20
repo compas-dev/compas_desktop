@@ -104,24 +104,28 @@ def test_document_persists_unplaced_items_and_can_reuse_them_after_open(tmp_path
     assert reference.item == placed
 
 
+@pytest.mark.parametrize("version", [6, 9])
 @pytest.mark.parametrize("suffix", [".compasscene", ".json"])
-def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_path, suffix):
+def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_path, suffix, version):
     scene = Scene("Survey")
     mesh = Box(1).to_polygonal_surface().to_mesh()
     first = scene.add(mesh, name="First")
     second = scene.add(mesh, name="Second", parent=first, transformation=Translation.from_vector([2, 0, 0]))
     point = scene.add(Point(1, 0, 0))
     payload = json.loads(json_dumps(scene))
-    payload["data"]["version"] = 6
-    payload["data"].pop("annotation_groups", None)
+    payload["data"]["version"] = version
     records = {entry["guid"]: entry["data"]["extensions"] for entry in payload["data"]["objects"]}
-    records[str(point.guid)]["compas.scene.PointObject"] = {"pointsize": 13}
     state = records[str(second.guid)]["compas.scene.MeshObject"]
     edge = next(mesh.edges())
-    state["show_edges"] = [edge]
-    del state["edge_keys"]
-    del state["edge_width"]
-    state["edgewidth"] = 3
+    if version == 6:
+        del payload["data"]["annotation_groups"]
+        records[str(point.guid)]["compas.scene.PointObject"] = {"pointsize": 13}
+        del state["edgekeys"]
+        state.update(show_edges=[edge], edgewidth=3)
+    else:
+        records[str(point.guid)]["compas.scene.PointObject"] = {"point_size": 13}
+        del state["edgekeys"], state["edgewidth"]
+        state.update(show_edges=True, edge_keys=[edge], edge_width=3)
     items = json_dumps(list(scene.item_store.values()))
     store = SceneFileStore()
     path = tmp_path / f"legacy{suffix}"
@@ -138,14 +142,14 @@ def test_legacy_scene_settings_are_migrated_before_binding_the_saved_items(tmp_p
     assert target.parent is restored.object(first.guid)
     assert target.item is target.parent.item
     assert target.worldtransformation == second.worldtransformation
-    assert target.show_edges and target.edge_keys == [edge] and target.edge_width == 3
-    assert restored.object(point.guid).point_size == 13
+    assert target.show_edges and target.edgekeys == [edge] and target.edgewidth == 3
+    assert restored.object(point.guid).pointsize == 13
     updated = tmp_path / "current.compasscene"
     store.save(SceneDocument(restored), updated)
     with ZipFile(updated) as archive:
         saved = json.loads(archive.read("scene.json"))
     assert saved["data"]["version"] == Scene.SCHEMA_VERSION
-    assert store.load(updated).scene.object(second.guid).edge_keys == [edge]
+    assert store.load(updated).scene.object(second.guid).edgekeys == [edge]
 
 
 @pytest.mark.parametrize("annotation", [False, True], ids=["point", "annotation"])

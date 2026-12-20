@@ -26,8 +26,8 @@ def channel_color(target: "SceneObject", name: str) -> Color:
     Examples
     --------
     >>> from compas.scene import BoxObject
-    >>> box = BoxObject(edge_color=Color.red())
-    >>> channel_color(box, "edge_color") == Color.red()
+    >>> box = BoxObject(edgecolor=Color.red())
+    >>> channel_color(box, "edgecolor") == Color.red()
     True
 
     """

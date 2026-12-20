@@ -32,7 +32,7 @@ coefficients = (colors - 0.5)[:, None, :] * (2 * np.sqrt(pi))
 scene = Scene("Arch survey comparison")
 model = scene.add_group("Nominal model")
 frame = Frame([0, 0, spring_height], [1, 0, 0], [0, 0, 1])
-model.add(Arc(radius, 0, pi, frame=frame), name="Nominal arch", color="#A3AAB4", stroke_width=2)
+model.add(Arc(radius, 0, pi, frame=frame), name="Nominal arch", color="#A3AAB4", linewidth=2)
 pier = Box(0.30, 0.36, spring_height)
 for x in (-radius, radius):
     model.add(pier, name="Pier", color="#838D9C", transformation=Translation.from_vector([x, 0, spring_height / 2]))

@@ -231,7 +231,7 @@ def test_associative_snap_keeps_mesh_and_volmesh_keys_on_drawn_components():
     grid = VolMesh.from_meshgrid(1, 1, 1, 1, 1, 1)
     key = next(iter(grid.vertices()))
     x, y, z = grid.vertex_coordinates(key)
-    solid = scene.add(grid, show_edges=False, show_faces=False, show_vertices=True, vertex_keys=[key], transformation=Translation.from_vector([0.5 - x, 0.5 - y, -z]))
+    solid = scene.add(grid, show_edges=False, show_faces=False, show_vertices=True, vertexkeys=[key], transformation=Translation.from_vector([0.5 - x, 0.5 - y, -z]))
     matrix = np.eye(4, dtype=np.float32)
     renderer = SceneRenderer()
     query = renderer.draw(scene).snap_query(matrix, (200, 200), associative=True)
@@ -275,10 +275,10 @@ def test_multiple_clips_limit_the_drawing_and_section_to_the_shared_half_spaces(
 
 def test_window_picking_uses_drawn_primitives_and_all_channels_per_occurrence():
     scene = Scene(context="ViewerPrototype")
-    inner = scene.add(Point(0, 0, 0), point_size=5)
-    behind = scene.add(Point(0, 0, 0.5), point_size=5)
-    wide = scene.add(Point(0.18, 0, 0), point_size=8)
-    line = scene.add(Line([-0.9, 0.1, 0], [0.9, 0.1, 0]), stroke_width=2)
+    inner = scene.add(Point(0, 0, 0), pointsize=5)
+    behind = scene.add(Point(0, 0, 0.5), pointsize=5)
+    wide = scene.add(Point(0.18, 0, 0), pointsize=8)
+    line = scene.add(Line([-0.9, 0.1, 0], [0.9, 0.1, 0]), linewidth=2)
     face = scene.add(Mesh.from_vertices_and_faces([[-0.8, -0.7, 0.3], [0.8, -0.7, 0.3], [0, 0.8, 0.3]], [[0, 1, 2]]))
     scene.add(Circle(0.8))
     scene.add(Point(0, 0, 1.2))
@@ -301,14 +301,14 @@ def test_window_picking_uses_drawn_primitives_and_all_channels_per_occurrence():
     assert drawing.pick_window(matrix, end, start, 100, 100) == (circle.guid,)
 
     scene = Scene(context="ViewerPrototype")
-    scene.add(Point(1.1, 0, 0), point_size=40)
+    scene.add(Point(1.1, 0, 0), pointsize=40)
     drawing = SceneRenderer().draw(scene)
     assert drawing.pick_window(matrix, (100, 60), (95, 40), 100, 100) == ()
 
 
 def test_window_picking_clips_strokes_and_faces_at_the_camera_depth_limits():
     scene = Scene(context="ViewerPrototype")
-    stroke = scene.add(Line([-1, 0, -2], [1, 0, 0]), stroke_width=6)
+    stroke = scene.add(Line([-1, 0, -2], [1, 0, 0]), linewidth=6)
     face = scene.add(Mesh.from_vertices_and_faces([[-1, -0.8, 2], [0.8, -0.8, 0], [0.8, 0.8, 0]], [[0, 1, 2]]))
     drawing = SceneRenderer().draw(scene)
     matrix = np.eye(4, dtype=np.float32)
@@ -323,8 +323,8 @@ def test_window_picking_filters_distant_batches_and_keeps_wide_and_near_clipped_
     """Keep pixel-width and depth-clipped hits while filtering a distant stroke."""
     scene = Scene()
     near = scene.add(Line([0, 0, -1], [0.1, 0, 1]))
-    wide = scene.add(Line([0.32, -0.2, 1], [0.32, 0.2, 1]), stroke_width=16)
-    scene.add(Line([0.7, -0.2, 1], [0.7, 0.2, 1]), stroke_width=2)
+    wide = scene.add(Line([0.32, -0.2, 1], [0.32, 0.2, 1]), linewidth=16)
+    scene.add(Line([0.7, -0.2, 1], [0.7, 0.2, 1]), linewidth=2)
     drawing = SceneRenderer().draw(scene)
     matrix = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 1, 0]], dtype=np.float32)
     exact_matches = WindowPicker.matches
@@ -346,7 +346,7 @@ def test_window_picking_accepts_contained_geometry_without_reordering_hits(monke
     edge_on = scene.add(Mesh.from_vertices_and_faces([[0, -0.2, -0.1], [0, 0.2, -0.1], [0, -0.2, 0.2]], [[0, 1, 2]]), show_edges=True)
     box = scene.add(Box(0.2, 0.2, 0.2), transformation=Translation.from_vector([-0.15, 0, 0]))
     scene.add(Point(0, 0, 1.2))
-    marker = scene.add(Point(0.2, 0, 0), point_size=6)
+    marker = scene.add(Point(0.2, 0, 0), pointsize=6)
     stroke = scene.add(Line([-0.8, 0.2, 0], [0.8, 0.2, 0]))
     drawing = SceneRenderer().draw(scene)
     matrix = np.eye(4, dtype=np.float32)
@@ -380,8 +380,8 @@ def test_window_picking_accepts_contained_geometry_without_reordering_hits(monke
 def test_click_filter_keeps_marker_width_and_nearby_line_endpoints(monkeypatch):
     """Filter a distant batch while preserving marker hits and thin-line fallback."""
     scene = Scene()
-    stroke = scene.add(Line([-0.1, 0, 0], [0.5, 0, 0]), stroke_width=1)
-    marker = scene.add(Point(-0.4, 0.4, 0), point_size=20)
+    stroke = scene.add(Line([-0.1, 0, 0], [0.5, 0, 0]), linewidth=1)
+    marker = scene.add(Point(-0.4, 0.4, 0), pointsize=20)
     scene.add(Line([-0.8, -0.8, 0], [0.8, -0.8, 0]))
     drawing = SceneRenderer().draw(scene)
     matrix = np.eye(4, dtype=np.float32)
@@ -407,13 +407,13 @@ def test_mesh_drawing_uses_independent_component_sets_and_colors():
     target = scene.add(
         mesh,
         show_edges=True,
-        edge_keys=[edge],
+        edgekeys=[edge],
         show_vertices=True,
-        vertex_keys=[vertex],
-        face_keys=[face],
-        face_color=Color.red(),
-        edge_color=Color.green(),
-        vertex_color=Color.blue(),
+        vertexkeys=[vertex],
+        facekeys=[face],
+        facecolor=Color.red(),
+        edgecolor=Color.green(),
+        vertexcolor=Color.blue(),
     )
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
@@ -427,7 +427,7 @@ def test_mesh_drawing_uses_independent_component_sets_and_colors():
     target.show_faces = False
     target.show_vertices = False
     assert not renderer.draw(scene).object_guids
-    assert target.edge_keys == [edge] and target.vertex_keys == [vertex] and target.face_keys == [face]
+    assert target.edgekeys == [edge] and target.vertexkeys == [vertex] and target.facekeys == [face]
     target.show_vertices = True
     assert renderer.draw(scene).object_guids == {target.guid}
 
@@ -567,13 +567,13 @@ def test_polygonal_surface_uses_source_topology_for_drawing_and_picking():
     target = scene.add(
         surface,
         show_edges=True,
-        edge_keys=[(1, 4), (0, 4)],
+        edgekeys=[(1, 4), (0, 4)],
         show_vertices=True,
-        vertex_keys=[0],
-        face_keys=[0],
-        face_color={0: Color.red()},
-        edge_color=Color.green(),
-        vertex_color=Color.blue(),
+        vertexkeys=[0],
+        facekeys=[0],
+        facecolor={0: Color.red()},
+        edgecolor=Color.green(),
+        vertexcolor=Color.blue(),
     )
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
@@ -591,7 +591,7 @@ def test_polygonal_surface_uses_source_topology_for_drawing_and_picking():
     assert wireframe.pick(matrix, 100, 100, 200, 200) == target.guid
     assert sum(len(batch.rows) // 2 for batch in wireframe.components if batch.primitive is Primitive.LINES) == 4
 
-    target.face_keys = []
+    target.facekeys = []
     assert target.item is surface and len(renderer.draw(scene).vertices) == 15
     source_edges = renderer.draw(scene, wireframe=True).components
     assert sum(len(batch.rows) // 2 for batch in source_edges if batch.primitive is Primitive.LINES) == len(surface.edges) == 9
@@ -654,7 +654,7 @@ def test_polyhedron_reuses_source_edges_and_vertex_adjacency():
 def test_pointcloud_instances_pick_independently_and_do_not_supply_measurement_snaps():
     cloud = Pointcloud([[-0.5, 0, 0], [-0.5, 0.2, 0]])
     scene = Scene()
-    left = scene.add(cloud, point_size=7)
+    left = scene.add(cloud, pointsize=7)
     right = scene.add(cloud, transformation=Translation.from_vector([1, 0, 0]))
     empty = scene.add(Pointcloud([]))
     renderer = SceneRenderer()
@@ -682,10 +682,10 @@ def test_graph_draws_selected_nodes_and_edges_for_owner_picking():
     scene = Scene()
     target = scene.add(
         graph,
-        node_keys=["outside", ("level", 2), 7],
-        node_color={("level", 2): Color.red()},
-        node_size=10,
-        edge_width=3,
+        nodekeys=["outside", ("level", 2), 7],
+        nodecolor={("level", 2): Color.red()},
+        nodesize=10,
+        edgewidth=3,
         transformation=Translation.from_vector([0.25, 0, 0]),
     )
     renderer = SceneRenderer()
@@ -721,7 +721,7 @@ def test_volmesh_grid_draws_unique_faces_and_edges(middle_slice, face_count, edg
     cells = [cell for cell in grid.cells() if not middle_slice or 1 < grid.cell_centroid(cell).x < 2]
     edges = [edge for cell in cells for edge in grid.cell_edges(cell)]
     scene = Scene()
-    scene.add(grid, cell_keys=cells, edge_keys=[*edges, *(edge[::-1] for edge in edges)])
+    scene.add(grid, cellkeys=cells, edgekeys=[*edges, *(edge[::-1] for edge in edges)])
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
     assert len(drawing.vertices) == face_count * 6
@@ -740,7 +740,7 @@ def test_volmesh_tetrahedra_keep_all_incident_faces_at_a_shared_edge():
     vertices = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-0.5, 1, 0], [-0.5, -1, 0]]
     cells = [[[b, c, d], [a, d, c], [a, b, d], [a, c, b]] for a, b, c, d in ((0, 1, 2, 3), (0, 1, 3, 4), (0, 1, 4, 2))]
     scene = Scene()
-    target = scene.add(VolMesh.from_vertices_and_cells(vertices, cells), edge_keys=[(0, 1)], show_faces=False, show_cells=True)
+    target = scene.add(VolMesh.from_vertices_and_cells(vertices, cells), edgekeys=[(0, 1)], show_faces=False, show_cells=True)
     renderer = SceneRenderer()
 
     (edge,) = renderer.draw(scene).components
@@ -754,7 +754,7 @@ def test_volmesh_tetrahedra_keep_all_incident_faces_at_a_shared_edge():
     assert clipped_edge.edge_surfaces.offsets == supports.offsets
     np.testing.assert_array_equal(clipped_edge.edge_surfaces.points, supports.points)
 
-    target.cell_keys = [0]
+    target.cellkeys = [0]
     (selected_edge,) = renderer.draw(scene).components
     assert selected_edge.edge_surfaces.offsets == (0, 2)
     assert set(map(tuple, selected_edge.edge_surfaces.points)) == set(map(tuple, vertices[2:4]))
@@ -766,7 +766,7 @@ def test_volmesh_vertex_channel_draws_each_selected_key_once():
     key = next(iter(grid.vertices()))
     scene = Scene()
     parent = scene.add_group("Moved", transformation=Translation.from_vector([0.25, 0, 0]))
-    target = scene.add(grid, parent=parent, show_edges=False, show_cells=False, show_vertices=True, vertex_keys=[key, key, -1], vertex_color=Color.green(), vertex_size=10)
+    target = scene.add(grid, parent=parent, show_edges=False, show_cells=False, show_vertices=True, vertexkeys=[key, key, -1], vertexcolor=Color.green(), vertexsize=10)
     renderer = SceneRenderer()
     matrix = np.eye(4, dtype=np.float32)
     drawing = renderer.draw(scene, wireframe=True)
@@ -790,12 +790,12 @@ def test_volmesh_shared_face_appearance_and_wireframe_edge_union():
         grid,
         parent=parent,
         transformation=Translation.from_vector([2, 0, 0]),
-        cell_keys=[second, first],
-        face_keys=[opposite, shared],
-        edge_keys=[edge[::-1], edge],
-        edge_color={edge[::-1]: Color.yellow()},
-        cell_color={first: Color.red(), second: Color.blue()},
-        face_color=Color.green(),
+        cellkeys=[second, first],
+        facekeys=[opposite, shared],
+        edgekeys=[edge[::-1], edge],
+        edgecolor={edge[::-1]: Color.yellow()},
+        cellcolor={first: Color.red(), second: Color.blue()},
+        facecolor=Color.green(),
     )
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
@@ -806,7 +806,7 @@ def test_volmesh_shared_face_appearance_and_wireframe_edge_union():
     (stroke,) = drawing.components
     np.testing.assert_array_equal(stroke.rows[:, 3:], [Color.yellow().rgb] * 2)
 
-    target.cell_keys = [second]
+    target.cellkeys = [second]
     drawing = renderer.draw(scene)
     assert len(drawing.vertices) == 36
     triangles = drawing.vertices.reshape(-1, 3, 6)
@@ -824,7 +824,7 @@ def test_volmesh_shared_face_appearance_and_wireframe_edge_union():
     assert len(drawing.vertices) == 6 and np.all(drawing.vertices[:, 0] == 4)
     np.testing.assert_array_equal(drawing.vertices[:, 3:], [Color.green().rgb] * 6)
     u, v, *_ = grid.halfface_vertices(shared)
-    target.edge_keys = [(v, u), (u, v)]
+    target.edgekeys = [(v, u), (u, v)]
     wireframe = renderer.draw(scene, wireframe=True)
     assert [len(batch.rows) for batch in wireframe.components] == [6, 2]
 
@@ -835,7 +835,7 @@ def test_volmesh_shared_face_appearance_and_wireframe_edge_union():
 )
 def test_shapes_draw_analytic_fills_edges_and_seams(shape, triangles, segments):
     scene = Scene()
-    target = scene.add(shape, u_resolution=8, v_resolution=6, edge_color=Color.green(), edge_width=3)
+    target = scene.add(shape, uresolution=8, vresolution=6, edgecolor=Color.green(), edgewidth=3)
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
     assert drawing.vertices.shape == (3 * triangles, 6)
@@ -868,7 +868,7 @@ def test_shapes_draw_analytic_fills_edges_and_seams(shape, triangles, segments):
 def test_capped_shapes_keep_the_rim_sharp_under_nonuniform_scaling(shape):
     scene = Scene()
     parent = scene.add_group("Scaled", transformation=Scale.from_factors([2, 1, 3]))
-    scene.add(shape, parent=parent, u_resolution=8, show_edges=False)
+    scene.add(shape, parent=parent, uresolution=8, show_edges=False)
     drawing = SceneRenderer().draw(scene)
     corners = drawing.vertices[:, :3].reshape(-1, 3, 3)
     normals = drawing.normals.reshape(-1, 3, 3)
@@ -886,7 +886,7 @@ def test_capped_shapes_keep_the_rim_sharp_under_nonuniform_scaling(shape):
 )
 def test_degenerate_shapes_draw_their_remaining_extent(shape, triangles, segments):
     scene = Scene()
-    scene.add(shape, u_resolution=8, v_resolution=6)
+    scene.add(shape, uresolution=8, vresolution=6)
     drawing = SceneRenderer().draw(scene)
     assert len(drawing.vertices) == 3 * triangles
     assert sum(len(batch.rows) for batch in drawing.components) == 2 * segments
@@ -897,7 +897,7 @@ def test_box_corners_draw_independently_with_unique_source_keys(dimensions, vert
     scene = Scene()
     box = Box(*dimensions)
     group = scene.add_group("Assembly", transformation=Translation.from_vector([3, 4, 5]))
-    target = scene.add(box, parent=group, show_vertices=True, show_edges=False, vertex_color=Color.green(), vertex_size=9)
+    target = scene.add(box, parent=group, show_vertices=True, show_edges=False, vertexcolor=Color.green(), vertexsize=9)
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
     (corners,) = drawing.components
@@ -923,13 +923,13 @@ def test_parametric_surface_fill_boundary_and_grid_are_independent_and_pickable(
     target = scene.add(
         patch,
         parent=parent,
-        u_resolution=2,
-        v_resolution=3,
+        uresolution=2,
+        vresolution=3,
         color=Color.red(),
-        boundary_color=Color.blue(),
-        boundary_width=2,
-        isocurve_color=Color.green(),
-        isocurve_width=3,
+        boundarycolor=Color.blue(),
+        boundarywidth=2,
+        isocurvecolor=Color.green(),
+        isocurvewidth=3,
         show_isocurves=True,
     )
     renderer = SceneRenderer()
@@ -973,7 +973,7 @@ def test_parametric_surface_fill_boundary_and_grid_are_independent_and_pickable(
 )
 def test_coarse_periodic_surfaces_draw_each_seam_once_in_the_boundary_channel(surface, boundary_segments, isocurve_segments, triangles):
     scene = Scene()
-    target = scene.add(surface, u_resolution=1, v_resolution=1, boundary_color=Color.blue(), isocurve_color=Color.green(), show_isocurves=True)
+    target = scene.add(surface, uresolution=1, vresolution=1, boundarycolor=Color.blue(), isocurvecolor=Color.green(), show_isocurves=True)
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
     assert drawing.vertices.shape == (triangles * 3, 6)
@@ -1008,7 +1008,7 @@ def test_nurbs_surface_uses_its_rational_geometry_and_native_parameter_domains()
         1,
     )
     scene = Scene()
-    target = scene.add(patch, u_resolution=4, v_resolution=2, show_isocurves=True)
+    target = scene.add(patch, uresolution=4, vresolution=2, show_isocurves=True)
     drawing = SceneRenderer().draw(scene)
     assert (patch.domain_u, patch.domain_v) == ((3.0, 8.0), (2.0, 4.0))
     assert target.surface is patch
@@ -1030,7 +1030,7 @@ def test_parametric_curve_samples_its_domain_and_preserves_authored_channels(cur
         curve = Bezier(points)
     scene = Scene()
     parent = scene.add_group("Curves", transformation=Translation.from_vector([0.1, 0.1, 0]))
-    target = scene.add(curve, parent=parent, resolution=8, stroke_width=2, color=Color.red(), show_endpoints=True, endpoint_color=Color.blue(), endpoint_size=9)
+    target = scene.add(curve, parent=parent, resolution=8, linewidth=2, color=Color.red(), show_endpoints=True, endpointcolor=Color.blue(), endpointsize=9)
     assert isinstance(target, CurveObject) and target.curve is curve
     renderer = SceneRenderer()
     matrix = np.eye(4, dtype=np.float32)
@@ -1048,7 +1048,7 @@ def test_parametric_curve_samples_its_domain_and_preserves_authored_channels(cur
         x, y, _ = expected[1]
         assert drawing.pick(matrix, 100 * (1 + x), 100 * (1 - y), 200, 200) == target.guid
 
-    target.show_stroke = False
+    target.show_lines = False
     (markers,) = renderer.draw(scene).components
     np.testing.assert_allclose(markers.rows[:, :3], [expected[0], expected[-1]], atol=1e-7)
     target.show_endpoints = False
@@ -1061,7 +1061,7 @@ def test_arc_preserves_endpoints_and_sweep_under_occurrence_placement(start, end
     group = scene.add_group("Survey")
     group.transformation = Translation.from_vector([0.25, -0.15, 0.2])
     arc = Arc(0.65, start, end, frame=Frame([0.1, 0, 0], [0, 1, 0], [-1, 0, 0]))
-    target = group.add(arc, color=Color.blue(), stroke_width=3)
+    target = group.add(arc, color=Color.blue(), linewidth=3)
     scene.add(Arc(1, 0.5, 0.5))
     renderer = SceneRenderer()
     expected = [list(arc.point_at(t).transformed(target.worldtransformation)) for t in (0, 1 / 128, 1)]
@@ -1073,7 +1073,7 @@ def test_arc_preserves_endpoints_and_sweep_under_occurrence_placement(start, end
         stroke = drawing.components[0]
         assert stroke.primitive is Primitive.LINES and stroke.size == 3
         np.testing.assert_allclose(stroke.rows[[0, 1, -1], :3], expected, atol=1e-7)
-        np.testing.assert_allclose(stroke.rows[:, 3:], np.broadcast_to(channel_color(target, "stroke_color").rgb, (len(stroke.rows), 3)))
+        np.testing.assert_allclose(stroke.rows[:, 3:], np.broadcast_to(channel_color(target, "linecolor").rgb, (len(stroke.rows), 3)))
         if abs(end - start) == tau:
             np.testing.assert_array_equal(stroke.rows[0], stroke.rows[-1])
         else:
@@ -1085,7 +1085,7 @@ def test_arc_preserves_endpoints_and_sweep_under_occurrence_placement(start, end
 def test_unbounded_conic_drawing_uses_the_authored_ordered_span(conic):
     scene = Scene()
     group = scene.add_group("Survey", transformation=Translation.from_vector([0.1, -0.1, 0]))
-    target = scene.add(conic, parent=group, start_parameter=0.8, end_parameter=-1.2, color=Color.red(), stroke_width=3, show_endpoints=True, endpoint_size=8)
+    target = scene.add(conic, parent=group, startparameter=0.8, endparameter=-1.2, color=Color.red(), linewidth=3, show_endpoints=True, endpointsize=8)
     renderer = SceneRenderer()
     ends = [list(conic.point_at(parameter).transformed(target.worldtransformation)) for parameter in target.display_domain]
     midpoint = conic.point_at(0).transformed(target.worldtransformation)
@@ -1098,7 +1098,7 @@ def test_unbounded_conic_drawing_uses_the_authored_ordered_span(conic):
         assert markers.primitive is Primitive.POINTS and markers.size == 8
         np.testing.assert_allclose(stroke.rows[[0, -1], :3], ends, atol=1e-7)
         np.testing.assert_allclose(markers.rows[:, :3], ends, atol=1e-7)
-        np.testing.assert_array_equal(markers.rows[:, 3:], [channel_color(target, "endpoint_color").rgb] * 2)
+        np.testing.assert_array_equal(markers.rows[:, 3:], [channel_color(target, "endpointcolor").rgb] * 2)
         assert drawing.pick(np.eye(4, dtype=np.float32), 100 * (1 + midpoint.x), 100 * (1 - midpoint.y), 200, 200) == target.guid
 
     target.show_endpoints = False
@@ -1110,7 +1110,7 @@ def test_frame_axes_and_marker_follow_the_item_and_scene_placement():
     scene = Scene()
     group = scene.add_group("References", transformation=Translation.from_vector([1, 0, 0]))
     frame = Frame([0, 2, 0], [0, 1, 0], [-1, 0, 0])
-    target = scene.add(frame, parent=group, axis_length=2, axis_width=3, show_origin=True, origin_color=Color.yellow(), origin_size=5)
+    target = scene.add(frame, parent=group, axislength=2, axiswidth=3, show_origin=True, origincolor=Color.yellow(), originsize=5)
     renderer = SceneRenderer()
 
     drawing = renderer.draw(scene, wireframe=True)
@@ -1122,7 +1122,7 @@ def test_frame_axes_and_marker_follow_the_item_and_scene_placement():
         assert batch.primitive is Primitive.LINES and batch.size == 3
         np.testing.assert_array_equal(batch.rows, [[1, 2, 0, *rgb], [*endpoint, *rgb]])
 
-    target.axis_length = 0
+    target.axislength = 0
     (marker,) = renderer.draw(scene).components
     np.testing.assert_array_equal(marker.rows, origin.rows)
     assert target.item is frame
@@ -1131,9 +1131,7 @@ def test_frame_axes_and_marker_follow_the_item_and_scene_placement():
 def test_plane_draws_its_base_point_and_perimeter_in_wireframe():
     scene = Scene()
     plane = Plane([0, 0, 0], [0, 0, 1])
-    target = scene.add(
-        plane, base_size=1, color=Color.blue(), boundary_color=Color.red(), normal_color=Color.yellow(), boundary_width=2, normal_width=3, base_point_color=Color.green()
-    )
+    target = scene.add(plane, basesize=1, color=Color.blue(), boundarycolor=Color.red(), normalcolor=Color.yellow(), boundarywidth=2, normalwidth=3, basepointcolor=Color.green())
     renderer = SceneRenderer()
     matrix = np.eye(4, dtype=np.float32)
     drawing = renderer.draw(scene)
@@ -1171,8 +1169,8 @@ def test_vector_draws_its_anchored_direction_and_handles_zero_length():
     scene = Scene()
     group = scene.add_group("References", transformation=Translation.from_vector([-0.5, 0, 0]))
     vector = Vector(1, 0, 0)
-    target = scene.add(vector, parent=group, anchor=Point(0, 0, 0), color=Color.red(), stroke_width=3)
-    zero = scene.add(Vector(0, 0, 0), anchor=Point(-0.8, -0.8, 0), show_anchor=True, anchor_size=8, anchor_color=Color.blue())
+    target = scene.add(vector, parent=group, anchor=Point(0, 0, 0), color=Color.red(), linewidth=3)
+    zero = scene.add(Vector(0, 0, 0), anchor=Point(-0.8, -0.8, 0), show_anchor=True, anchorsize=8, anchorcolor=Color.blue())
     drawing = SceneRenderer().draw(scene)
     shaft, origin = drawing.components
     assert drawing.object_guids == {target.guid, zero.guid}
@@ -1209,7 +1207,7 @@ def test_arc_endpoint_markers_use_only_distinct_endpoints(sweep, parameters):
     group = scene.add_group("Survey")
     group.transformation = Translation.from_vector([0.25, -0.15, 0.2])
     arc = Arc(0.65, 0, sweep)
-    target = group.add(arc, color=Color.blue(), show_endpoints=True, endpoint_size=8)
+    target = group.add(arc, color=Color.blue(), show_endpoints=True, endpointsize=8)
     expected = [list(arc.point_at(t).transformed(target.worldtransformation)) for t in parameters]
     renderer = SceneRenderer()
 
@@ -1220,7 +1218,7 @@ def test_arc_endpoint_markers_use_only_distinct_endpoints(sweep, parameters):
         marker = markers[0]
         assert marker.guid == target.guid and marker.size == 8
         np.testing.assert_allclose(marker.rows[:, :3], expected, atol=1e-7)
-        np.testing.assert_allclose(marker.rows[:, 3:], np.broadcast_to(channel_color(target, "endpoint_color").rgb, (len(parameters), 3)))
+        np.testing.assert_allclose(marker.rows[:, 3:], np.broadcast_to(channel_color(target, "endpointcolor").rgb, (len(parameters), 3)))
 
     target.update_editable_attribute("show_endpoints", False)
     assert all(batch.primitive is Primitive.LINES for batch in renderer.draw(scene).components)
@@ -1231,7 +1229,7 @@ def test_polyline_keeps_original_segments_and_owner_in_all_modes():
     group = scene.add_group("Survey")
     group.transformation = Translation.from_vector([0.25, 0, 0])
     path = Polyline([[-0.75, -0.3, 0], [-0.25, -0.3, 0], [-0.25, 0.3, 0]])
-    occurrence = group.add(path, color=Color.blue(), stroke_width=3.0)
+    occurrence = group.add(path, color=Color.blue(), linewidth=3.0)
     scene.add(Polyline([]))
     scene.add(Polyline([[0, 0, 0]]))
     renderer = SceneRenderer()
@@ -1243,7 +1241,7 @@ def test_polyline_keeps_original_segments_and_owner_in_all_modes():
         batch = drawing.components[0]
         assert batch.primitive is Primitive.LINES and batch.size == 3.0
         np.testing.assert_allclose(batch.rows[:, :3], [[-0.5, -0.3, 0], [0, -0.3, 0], [0, -0.3, 0], [0, 0.3, 0]])
-        np.testing.assert_allclose(batch.rows[:, 3:], np.broadcast_to(channel_color(occurrence, "stroke_color").rgb, (4, 3)))
+        np.testing.assert_allclose(batch.rows[:, 3:], np.broadcast_to(channel_color(occurrence, "linecolor").rgb, (4, 3)))
         matrix = np.eye(4, dtype=np.float32)
         assert drawing.pick(matrix, 50, 42, 100, 100) == occurrence.guid
         assert drawing.pick(matrix, 38, 50, 100, 100) is None
@@ -1252,7 +1250,7 @@ def test_polyline_keeps_original_segments_and_owner_in_all_modes():
 def test_concave_polygon_picks_fill_and_preserves_the_original_perimeter():
     scene = Scene(context="ViewerPrototype")
     polygon = Polygon([[-0.8, -0.8, 0], [0.8, -0.8, 0], [0.8, 0, 0], [0, 0, 0], [0, 0.8, 0], [-0.8, 0.8, 0]])
-    occurrence = scene.add(polygon, color=Color.red(), boundary_color=Color.blue(), boundary_width=4)
+    occurrence = scene.add(polygon, color=Color.red(), boundarycolor=Color.blue(), boundarywidth=4)
     renderer = SceneRenderer()
     matrix = np.eye(4, dtype=np.float32)
 
@@ -1292,7 +1290,7 @@ def test_line_drawing_uses_original_endpoints_and_pick_tolerance():
     (stroke,) = drawing.components
 
     assert stroke.primitive is Primitive.LINES and stroke.size == 1
-    rgb = channel_color(occurrence, "stroke_color").rgb
+    rgb = channel_color(occurrence, "linecolor").rgb
     np.testing.assert_array_equal(stroke.rows, [[-0.25, 0.25, 0, *rgb], [0.75, 0.25, 0, *rgb]])
     assert occurrence.item is line and list(line.start) == [-0.5, 0, 0]
     matrix = np.eye(4, dtype=np.float32)
@@ -1308,7 +1306,7 @@ def test_point_drawing_uses_core_placement_appearance_and_visibility():
     group = scene.add_group("Survey")
     group.transformation = Translation.from_vector([0.25, 0, 0])
     point = Point(0, 0, 0)
-    target = scene.add(point, parent=group, color=Color.blue(), point_size=10)
+    target = scene.add(point, parent=group, color=Color.blue(), pointsize=10)
     renderer = SceneRenderer()
 
     drawing = renderer.draw(scene)
@@ -1331,7 +1329,7 @@ def test_point_drawing_uses_core_placement_appearance_and_visibility():
 def test_closed_conic_drawing_keeps_analytic_binding_and_projects_each_enabled_channel(conic):
     scene = Scene()
     group = scene.add_group("Survey", transformation=Translation.from_vector([0.25, 0, 0]))
-    target = scene.add(conic, parent=group, color=Color.red(), center_color=Color.blue(), center_size=8)
+    target = scene.add(conic, parent=group, color=Color.red(), centercolor=Color.blue(), centersize=8)
     renderer = SceneRenderer()
     drawing = renderer.draw(scene)
     (stroke,) = drawing.components
@@ -1340,7 +1338,7 @@ def test_closed_conic_drawing_keeps_analytic_binding_and_projects_each_enabled_c
     assert len(stroke.rows) == 2 * (len(samples) - 1)
     np.testing.assert_allclose(stroke.rows[[0, -1], :3], [[0.75, 0, 0], [0.75, 0, 0]])
     assert stroke.rows[:, 1].max() == pytest.approx(conic.point_at(0.25).y)
-    np.testing.assert_allclose(stroke.rows[0, 3:], channel_color(target, "stroke_color").rgb)
+    np.testing.assert_allclose(stroke.rows[0, 3:], channel_color(target, "linecolor").rgb)
     matrix = np.eye(4, dtype=np.float32)
     assert drawing.pick(matrix, 175, 100, 200, 200) == target.guid
     assert drawing.pick(matrix, 178, 100, 200, 200) == target.guid
@@ -1352,7 +1350,7 @@ def test_closed_conic_drawing_keeps_analytic_binding_and_projects_each_enabled_c
     assert drawing.pick(matrix, 178, 100, 200, 200) == point.guid
     point.show = False
 
-    target.show_stroke = False
+    target.show_lines = False
     target.show_center = True
     drawing = renderer.draw(scene)
     (center,) = drawing.components

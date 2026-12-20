@@ -16,7 +16,7 @@ teapot = Mesh.from_obj(asset, precision=6)
 y_to_z = Rotation.from_axis_and_angle([1, 0, 0], pi / 2)
 
 scene = Scene("Utah Teapot")
-scene.add(teapot, name="Utah Teapot", transformation=y_to_z, color="79A7BF", show_edges=True, edge_color="3A637B", show_vertices=False)
+scene.add(teapot, name="Utah Teapot", transformation=y_to_z, color="79A7BF", show_edges=True, edgecolor="3A637B", show_vertices=False)
 
 config = ViewerConfig(viewport=ViewportConfig(show_grid=False))
 Viewer(SceneDocument(scene), config=config).show()

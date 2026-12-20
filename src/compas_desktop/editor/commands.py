@@ -10,6 +10,7 @@ from uuid import UUID
 from compas.colors import ColorDict
 from compas.geometry import Transformation
 
+from ..scene_setting_labels import setting_words
 from .scene_document import DocumentChange
 from .scene_document import SceneDocument
 
@@ -216,11 +217,11 @@ class SetObjectAttribute:
         Examples
         --------
         >>> from uuid import uuid4
-        >>> SetObjectAttribute("point_size", {uuid4(): 10}).history_label
+        >>> SetObjectAttribute("pointsize", {uuid4(): 10}).history_label
         'Edit point size'
 
         """
-        return f"Edit {self.attribute.replace('_', ' ')}"
+        return f"Edit {setting_words(self.attribute)}"
 
     @property
     def change(self) -> DocumentChange:

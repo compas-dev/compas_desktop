@@ -37,11 +37,11 @@ def draw_closed_conic(target: CircleObject | EllipseObject) -> ObjectDrawing:
     """
     conic = target.circle if isinstance(target, CircleObject) else target.ellipse
     components = []
-    if target.show_stroke:
-        components.append(stroke_component(target, conic.to_polyline().points, target.stroke_width, color=channel_color(target, "stroke_color")))
+    if target.show_lines:
+        components.append(stroke_component(target, conic.to_polyline().points, target.linewidth, color=channel_color(target, "linecolor")))
     if target.show_center:
         center = conic.center.transformed(target.worldtransformation)
-        color = target.center_color or Color.white()
+        color = target.centercolor or Color.white()
         rows = np.array([(*center, *color.rgb)], dtype=np.float32)
-        components.append(ComponentDrawing(target.guid, Primitive.POINTS, rows, target.center_size))
+        components.append(ComponentDrawing(target.guid, Primitive.POINTS, rows, target.centersize))
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), tuple(components))

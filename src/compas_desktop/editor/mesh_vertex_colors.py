@@ -38,7 +38,7 @@ class SetMeshVertexColors:
     >>> occurrence = scene.add(Mesh())
     >>> edit = SetMeshVertexColors(occurrence.guid, ColorDict(Color.red()), True)
     >>> _ = edit.apply(SceneDocument(scene))
-    >>> occurrence.use_vertex_colors
+    >>> occurrence.use_vertexcolors
     True
 
     """
@@ -89,18 +89,18 @@ class SetMeshVertexColors:
         >>> document = SceneDocument(scene)
         >>> undo = SetMeshVertexColors(occurrence.guid, ColorDict(Color.red()), True).apply(document)
         >>> _ = undo.apply(document)
-        >>> occurrence.use_vertex_colors
+        >>> occurrence.use_vertexcolors
         False
 
         """
         target = document.scene.object(self.guid)
         if not isinstance(target, MeshObject):
             raise TypeError("Vertex colormaps require a mesh scene object.")
-        current = cast(ColorDict, target.vertex_color)
+        current = cast(ColorDict, target.vertexcolor)
         same_default = current.__data__["default"] == self.colors.__data__["default"]
-        if target.use_vertex_colors == self.use_vertex_colors and same_default and current == self.colors:
+        if target.use_vertexcolors == self.use_vertex_colors and same_default and current == self.colors:
             return None
-        previous = SetMeshVertexColors(self.guid, deepcopy(current), target.use_vertex_colors)
-        target.update_editable_attribute("vertex_color", deepcopy(self.colors))
-        target.use_vertex_colors = self.use_vertex_colors
+        previous = SetMeshVertexColors(self.guid, deepcopy(current), target.use_vertexcolors)
+        target.update_editable_attribute("vertexcolor", deepcopy(self.colors))
+        target.use_vertexcolors = self.use_vertex_colors
         return previous

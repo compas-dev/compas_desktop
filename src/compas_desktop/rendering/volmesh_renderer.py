@@ -53,19 +53,19 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
     volmesh = target.volmesh
     faces = _selected_faces(target)
     edges: dict[Edge, Edge] = {}
-    if target.show_edges and target.edge_width > 0:
-        selected = ((u, v) for u, v in target.edge_keys if volmesh.has_edge((u, v)) or volmesh.has_edge((v, u))) if target.edge_keys else volmesh.edges()
+    if target.show_edges and target.edgewidth > 0:
+        selected = ((u, v) for u, v in target.edgekeys if volmesh.has_edge((u, v)) or volmesh.has_edge((v, u))) if target.edgekeys else volmesh.edges()
         for u, v in selected:
             edges.setdefault((min(u, v), max(u, v)), (u, v))
 
     vertices: tuple[int, ...] = ()
-    if target.show_vertices and target.vertex_size > 0:
-        selected_vertices = (key for key in target.vertex_keys if volmesh.has_vertex(key)) if target.vertex_keys else volmesh.vertices()
+    if target.show_vertices and target.vertexsize > 0:
+        selected_vertices = (key for key in target.vertexkeys if volmesh.has_vertex(key)) if target.vertexkeys else volmesh.vertices()
         vertices = tuple(dict.fromkeys(selected_vertices))
 
     positions = target.vertex_xyz if faces or edges or vertices else {}
     incidence = EdgeIncidence(edges) if edges and faces else None
-    vertex_colors = cast(ColorDict, target.vertex_color)
+    vertex_colors = cast(ColorDict, target.vertexcolor)
     rows = []
     face_vertex_keys = []
     for keys, color in faces:
@@ -77,7 +77,7 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
         for triangle in triangles:
             for index in triangle:
                 key = keys[index]
-                shade = vertex_colors[key] if target.use_vertex_colors else color
+                shade = vertex_colors[key] if target.use_vertexcolors else color
                 rows.append((*positions[key], *shade.rgb))
     batch = _edge_batch(target, edges.values(), positions)
     if batch is not None and incidence is not None:
@@ -85,7 +85,7 @@ def draw_volmesh(target: VolMeshObject) -> ObjectDrawing:
     components = [batch] if batch is not None else []
     if vertices:
         markers = [(*positions[key], *vertex_colors[key].rgb) for key in vertices]
-        components.append(ComponentDrawing(target.guid, Primitive.POINTS, np.asarray(markers, dtype=np.float32), target.vertex_size, vertex_keys=vertices))
+        components.append(ComponentDrawing(target.guid, Primitive.POINTS, np.asarray(markers, dtype=np.float32), target.vertexsize, vertex_keys=vertices))
     outline = partial(_face_outline, target, faces, edges, positions) if faces else None
     triangles = np.asarray(rows, dtype=np.float32).reshape(-1, 6)
     snap_points = (triangles[:, :3],) if batch is None else (triangles[:, :3], batch.rows[:, :3])
@@ -115,10 +115,10 @@ def _selected_faces(target: VolMeshObject) -> list[Face]:
 
     """
     volmesh = target.volmesh
-    face_colors = cast(ColorDict, target.face_color)
-    cell_colors = cast(ColorDict, target.cell_color)
-    face_keys = (key for key in target.face_keys if volmesh.has_halfface(key)) if target.face_keys else volmesh.faces()
-    cell_keys = (key for key in target.cell_keys if volmesh.has_cell(key)) if target.cell_keys else volmesh.cells()
+    face_colors = cast(ColorDict, target.facecolor)
+    cell_colors = cast(ColorDict, target.cellcolor)
+    face_keys = (key for key in target.facekeys if volmesh.has_halfface(key)) if target.facekeys else volmesh.faces()
+    cell_keys = (key for key in target.cellkeys if volmesh.has_cell(key)) if target.cellkeys else volmesh.cells()
     explicit = ((face, face_colors[face]) for face in face_keys) if target.show_faces else ()
     cells = ((face, cell_colors[cell]) for cell in sorted(set(cell_keys)) for face in volmesh.cell_faces(cell)) if target.show_cells else ()
     faces = {}
@@ -148,14 +148,14 @@ def _edge_batch(target: VolMeshObject, edges: Iterable[Edge], positions: dict[in
 
     Examples
     --------
-    >>> _edge_batch(VolMeshObject(edge_width=3), [(0, 1)], {0: [0, 0, 0], 1: [1, 0, 0]}).size
+    >>> _edge_batch(VolMeshObject(edgewidth=3), [(0, 1)], {0: [0, 0, 0], 1: [1, 0, 0]}).size
     3
 
     """
-    colors = cast(ColorDict, target.edge_color)
+    colors = cast(ColorDict, target.edgecolor)
     rows = []
     vertex_keys = []
-    track_markers = target.show_vertices and target.vertex_size > 0
+    track_markers = target.show_vertices and target.vertexsize > 0
     for edge in edges:
         reverse = edge[::-1]
         color = colors[reverse] if edge not in colors and reverse in colors else colors[edge]
@@ -164,7 +164,7 @@ def _edge_batch(target: VolMeshObject, edges: Iterable[Edge], positions: dict[in
             vertex_keys.extend(edge)
     if not rows:
         return None
-    width = target.edge_width if target.edge_width > 0 else 1.0
+    width = target.edgewidth if target.edgewidth > 0 else 1.0
     return ComponentDrawing(target.guid, Primitive.LINES, np.asarray(rows, dtype=np.float32), width, vertex_keys=tuple(vertex_keys) if track_markers else None)
 
 

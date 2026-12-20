@@ -30,20 +30,20 @@ def draw_frame(target: FrameObject) -> ObjectDrawing:
 
     Examples
     --------
-    >>> occurrence = FrameObject(item=Frame.worldXY(), axis_length=2)
+    >>> occurrence = FrameObject(item=Frame.worldXY(), axislength=2)
     >>> draw_frame(occurrence).components[0].rows[-1, :3].tolist()
     [2.0, 0.0, 0.0]
 
     """
     frame = target.geometry
     components = []
-    if target.show_origin and target.origin_size > 0:
-        components.append(point_component(target, (frame.point,), target.origin_size, color=target.origin_color))
-    if target.axis_width > 0 and target.axis_length > 0:
+    if target.show_origin and target.originsize > 0:
+        components.append(point_component(target, (frame.point,), target.originsize, color=target.origincolor))
+    if target.axiswidth > 0 and target.axislength > 0:
         axes = (frame.xaxis, frame.yaxis, frame.zaxis)
         colors = (Color.red(), Color.green(), Color.blue())
         components.extend(
-            stroke_component(target, (frame.point, frame.point + axis * target.axis_length), target.axis_width, color=color) for axis, color in zip(axes, colors, strict=True)
+            stroke_component(target, (frame.point, frame.point + axis * target.axislength), target.axiswidth, color=color) for axis, color in zip(axes, colors, strict=True)
         )
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), tuple(components))
 
@@ -64,7 +64,7 @@ def draw_plane(target: PlaneObject) -> ObjectDrawing:
     Examples
     --------
     >>> from compas.geometry import Plane
-    >>> occurrence = PlaneObject(item=Plane.worldXY(), base_size=2)
+    >>> occurrence = PlaneObject(item=Plane.worldXY(), basesize=2)
     >>> draw_plane(occurrence).faces.shape
     (6, 6)
     >>> [batch.rows.shape for batch in draw_plane(occurrence).wireframe()]
@@ -73,28 +73,28 @@ def draw_plane(target: PlaneObject) -> ObjectDrawing:
     """
     plane = target.plane
     components = []
-    if target.show_base and target.base_point_size > 0:
-        components.append(point_component(target, (plane.point,), target.base_point_size, color=target.base_point_color))
+    if target.show_base and target.basepointsize > 0:
+        components.append(point_component(target, (plane.point,), target.basepointsize, color=target.basepointcolor))
     faces = np.empty((0, 6), dtype=np.float32)
-    if target.base_size <= 0:
+    if target.basesize <= 0:
         return ObjectDrawing(faces, tuple(components))
 
     if target.show_normal:
-        tip = plane.point + plane.normal * target.base_size
-        components.append(stroke_component(target, (plane.point, tip), target.normal_width if target.normal_width > 0 else 1.0, color=target.normal_color, arrowhead=True))
+        tip = plane.point + plane.normal * target.basesize
+        components.append(stroke_component(target, (plane.point, tip), target.normalwidth if target.normalwidth > 0 else 1.0, color=target.normalcolor, arrowhead=True))
     if not target.show_base:
         return ObjectDrawing(faces, tuple(components))
 
     frame = Frame.from_plane(plane)
-    u = frame.xaxis * (target.base_size / 2)
-    v = frame.yaxis * (target.base_size / 2)
+    u = frame.xaxis * (target.basesize / 2)
+    v = frame.yaxis * (target.basesize / 2)
     origin = frame.point
     corners = [origin - u - v, origin + u - v, origin + u + v, origin - u + v]
     positions = transform_points([tuple(corners[index]) for index in (0, 1, 2, 0, 2, 3)], target.worldtransformation, use_numpy=True)
     color = target.color or Color.white()
     faces = np.column_stack((positions, np.broadcast_to(color.rgb, positions.shape))).astype(np.float32)
-    width = target.boundary_width if target.boundary_width > 0 else 1.0
-    components.append(stroke_component(target, [*corners, corners[0]], width, color=channel_color(target, "boundary_color")))
+    width = target.boundarywidth if target.boundarywidth > 0 else 1.0
+    components.append(stroke_component(target, [*corners, corners[0]], width, color=channel_color(target, "boundarycolor")))
     return ObjectDrawing(faces, tuple(components))
 
 
@@ -125,9 +125,9 @@ def draw_vector(target: VectorObject) -> ObjectDrawing:
     anchor = target.anchor
     vector = target.vector
     components = []
-    if target.show_anchor and target.anchor_size > 0:
-        components.append(point_component(target, (anchor,), target.anchor_size, color=target.anchor_color))
-    if target.stroke_width > 0 and vector.length > 0:
+    if target.show_anchor and target.anchorsize > 0:
+        components.append(point_component(target, (anchor,), target.anchorsize, color=target.anchorcolor))
+    if target.linewidth > 0 and vector.length > 0:
         tip = anchor + vector
-        components.append(stroke_component(target, (anchor, tip), target.stroke_width, arrowhead=True))
+        components.append(stroke_component(target, (anchor, tip), target.linewidth, arrowhead=True))
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), tuple(components))

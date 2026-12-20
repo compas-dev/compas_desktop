@@ -33,7 +33,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
     --------
     >>> from compas.geometry import PlanarSurface
     >>> from compas.scene import Scene
-    >>> occurrence = Scene().add(PlanarSurface(), u_resolution=2, v_resolution=3, show_boundary=False)
+    >>> occurrence = Scene().add(PlanarSurface(), uresolution=2, vresolution=3, show_boundary=False)
     >>> drawing = draw_surface(occurrence)
     >>> drawing.faces.shape
     (36, 6)
@@ -49,7 +49,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
         return ObjectDrawing(faces, ())
 
     periodic_u, periodic_v = surface.is_periodic_u, surface.is_periodic_v
-    nu, nv = target.u_resolution, target.v_resolution
+    nu, nv = target.uresolution, target.vresolution
     if periodic_u or periodic_v:
         # Keep a complete ring and an intermediate row between possible poles.
         nu = max(nu, 3 if periodic_u else 2)
@@ -81,7 +81,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
         sides.append(grid[:, 0])
         if not periodic_v:
             sides.append(grid[:, -1])
-        boundary = sampled_strokes(target, sides, channel_color(target, "boundary_color"), target.boundary_width)
+        boundary = sampled_strokes(target, sides, channel_color(target, "boundarycolor"), target.boundarywidth)
 
     components = []
     if target.show_boundary and boundary is not None:
@@ -89,7 +89,7 @@ def draw_surface(target: "SurfaceObject") -> ObjectDrawing:
     if target.show_isocurves:
         u_curves = grid[1:-1]
         v_curves = grid.swapaxes(0, 1)[1:-1]
-        isocurves = sampled_strokes(target, [*u_curves, *v_curves], channel_color(target, "isocurve_color"), target.isocurve_width)
+        isocurves = sampled_strokes(target, [*u_curves, *v_curves], channel_color(target, "isocurvecolor"), target.isocurvewidth)
         if isocurves is not None:
             components.append(isocurves)
     outline = (lambda: boundary) if boundary is not None and target.show_fill and not target.show_boundary else None

@@ -47,8 +47,8 @@ def stroke_component(target: SceneObject, points: Iterable[Point], width: float,
     Examples
     --------
     >>> from compas.geometry import Line
-    >>> target = LineObject(Line([0, 0, 0], [1, 0, 0]), stroke_width=2)
-    >>> stroke_component(target, target.line, target.stroke_width, color=channel_color(target, "stroke_color")).rows.shape
+    >>> target = LineObject(Line([0, 0, 0], [1, 0, 0]), linewidth=2)
+    >>> stroke_component(target, target.line, target.linewidth, color=channel_color(target, "linecolor")).rows.shape
     (2, 6)
 
     """
@@ -75,12 +75,12 @@ def draw_line(target: LineObject) -> ObjectDrawing:
     Examples
     --------
     >>> from compas.geometry import Line
-    >>> target = LineObject(Line([0, 0, 0], [1, 0, 0]), stroke_width=2)
+    >>> target = LineObject(Line([0, 0, 0], [1, 0, 0]), linewidth=2)
     >>> draw_line(target).components[0].size
     2.0
 
     """
-    stroke = stroke_component(target, target.line, target.stroke_width, color=channel_color(target, "stroke_color"))
+    stroke = stroke_component(target, target.line, target.linewidth, color=channel_color(target, "linecolor"))
     positions = stroke.rows[:, :3]
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), (stroke,), snap_points=(positions,), anchor_line=AnchorLine(target.guid, positions))
 
@@ -101,13 +101,13 @@ def draw_polyline(target: PolylineObject) -> ObjectDrawing:
     Examples
     --------
     >>> from compas.geometry import Polyline
-    >>> target = PolylineObject(Polyline([[0, 0, 0], [1, 0, 0], [1, 1, 0]]), stroke_width=2)
+    >>> target = PolylineObject(Polyline([[0, 0, 0], [1, 0, 0], [1, 1, 0]]), linewidth=2)
     >>> draw_polyline(target).components[0].rows.shape
     (4, 6)
 
     """
     points = target.polyline.points
-    components = (stroke_component(target, points, target.stroke_width, color=channel_color(target, "stroke_color")),) if len(points) >= 2 else ()
+    components = (stroke_component(target, points, target.linewidth, color=channel_color(target, "linecolor")),) if len(points) >= 2 else ()
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), components, snap_points=tuple(batch.rows[:, :3] for batch in components))
 
 
@@ -134,13 +134,13 @@ def draw_curve(target: CurveObject) -> ObjectDrawing:
 
     """
     points = []
-    if target.show_stroke:
+    if target.show_lines:
         points = target.curve.to_polyline(n=target.resolution).points
     elif target.show_endpoints:
         curve = target.curve
         domain = curve.domain
         points = [curve.point_at(parameter) for parameter in (domain[:1] if curve.is_periodic else domain)]
-    return _draw_sampled_curve(target, points, show_stroke=target.show_stroke)
+    return _draw_sampled_curve(target, points, show_lines=target.show_lines)
 
 
 def draw_arc(target: ArcObject) -> ObjectDrawing:
@@ -159,7 +159,7 @@ def draw_arc(target: ArcObject) -> ObjectDrawing:
     Examples
     --------
     >>> from compas.geometry import Arc
-    >>> target = ArcObject(Arc(1, 0, 1), stroke_width=2, show_endpoints=True)
+    >>> target = ArcObject(Arc(1, 0, 1), linewidth=2, show_endpoints=True)
     >>> [batch.primitive.name for batch in draw_arc(target).components]
     ['LINES', 'POINTS']
 
@@ -185,7 +185,7 @@ def draw_unbounded_conic(target: HyperbolaObject | ParabolaObject) -> ObjectDraw
     Examples
     --------
     >>> from compas.geometry import Hyperbola
-    >>> target = HyperbolaObject(Hyperbola(2, 1), end_parameter=2, show_endpoints=True)
+    >>> target = HyperbolaObject(Hyperbola(2, 1), endparameter=2, show_endpoints=True)
     >>> [batch.primitive.name for batch in draw_unbounded_conic(target).components]
     ['LINES', 'POINTS']
 
@@ -194,7 +194,7 @@ def draw_unbounded_conic(target: HyperbolaObject | ParabolaObject) -> ObjectDraw
     return _draw_sampled_curve(target, conic.to_polyline(domain=target.display_domain).points)
 
 
-def _draw_sampled_curve(target: CurveObject | ArcObject | HyperbolaObject | ParabolaObject, points: list[Point], *, show_stroke: bool = True) -> ObjectDrawing:
+def _draw_sampled_curve(target: CurveObject | ArcObject | HyperbolaObject | ParabolaObject, points: list[Point], *, show_lines: bool = True) -> ObjectDrawing:
     """Prepare a sampled stroke with markers at its distinct ends.
 
     Parameters
@@ -203,7 +203,7 @@ def _draw_sampled_curve(target: CurveObject | ArcObject | HyperbolaObject | Para
         The occurrence that owns the authored stroke and marker settings.
     points
         Samples in item coordinates, ordered along the span.
-    show_stroke
+    show_lines
         Whether to draw the stroke through those points.
 
     Returns
@@ -221,11 +221,11 @@ def _draw_sampled_curve(target: CurveObject | ArcObject | HyperbolaObject | Para
 
     """
     components = []
-    if show_stroke and len(points) > 1:
-        components.append(stroke_component(target, points, target.stroke_width, color=channel_color(target, "stroke_color")))
+    if show_lines and len(points) > 1:
+        components.append(stroke_component(target, points, target.linewidth, color=channel_color(target, "linecolor")))
     if target.show_endpoints and points:
         start, end = points[0], points[-1]
         # Compare exact coordinates so a near-full turn retains both endpoints.
         endpoints = (start,) if tuple(start) == tuple(end) else (start, end)
-        components.append(point_component(target, endpoints, target.endpoint_size, color=channel_color(target, "endpoint_color")))
+        components.append(point_component(target, endpoints, target.endpointsize, color=channel_color(target, "endpointcolor")))
     return ObjectDrawing(np.empty((0, 6), dtype=np.float32), tuple(components))

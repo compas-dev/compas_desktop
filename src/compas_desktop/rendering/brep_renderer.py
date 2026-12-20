@@ -60,15 +60,15 @@ def draw_brep(target: GeometryObject) -> ObjectDrawing:
             world_normals = transform_normals(vertex_normals, transformation)
             if world_normals is not None:
                 normals = world_normals[triangles.ravel()]
-        width = settings.edge_width if settings is not None else 1.0
+        width = settings.edgewidth if settings is not None else 1.0
         if width > 0:
             paths = [np.asarray(path, dtype=np.float64).reshape(-1, 3) for path in tessellation.polylines]
-            edges = sampled_strokes(target, paths, channel_color(target, "edge_color"), width)
+            edges = sampled_strokes(target, paths, channel_color(target, "edgecolor"), width)
 
     components = [edges] if show_edges and edges is not None else []
-    if settings is not None and settings.show_vertices and settings.vertex_size > 0:
+    if settings is not None and settings.show_vertices and settings.vertexsize > 0:
         if points := brep.points:
-            components.append(point_component(target, points, settings.vertex_size, color=channel_color(target, "vertex_color")))
+            components.append(point_component(target, points, settings.vertexsize, color=channel_color(target, "vertexcolor")))
     outline = (lambda: edges) if edges is not None and show_fill and not show_edges else None
     snap_points = ()
     if (len(faces) or (show_edges and edges is not None)) and (points := brep.points):

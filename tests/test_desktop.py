@@ -1,10 +1,13 @@
 """Exercise the bare, bundled, and app-owned layouts through the desktop host."""
 
 from dataclasses import replace
+from json import dumps
+from json import loads
 from math import pi
 from threading import Event
 from unittest.mock import patch
 from xml.etree.ElementTree import parse
+from zipfile import ZipFile
 
 import numpy as np
 import pytest
@@ -60,6 +63,7 @@ from compas.colors import Color
 from compas.colors import ColorDict
 from compas.colors import ColorMap
 from compas.data import json_dump
+from compas.data import json_dumps
 from compas.data import json_load
 from compas.datastructures import Graph
 from compas.datastructures import Mesh
@@ -489,11 +493,11 @@ def test_object_settings_edit_multiple_selected_objects_once_per_change(monkeypa
         groups = {group.title(): group for group in inspector.findChildren(QGroupBox)}
         assert groups["Info"].isAncestorOf(name)
         assert groups["Visibility"].isAncestorOf(visible)
-        assert groups["Visibility"].findChild(QLineEdit, "object.edge_keys") is not None
+        assert groups["Visibility"].findChild(QLineEdit, "object.edgekeys") is not None
         assert groups["Color"].isAncestorOf(color)
-        assert groups["Color"].findChild(QToolButton, "object.face_color") is not None
+        assert groups["Color"].findChild(QToolButton, "object.facecolor") is not None
         assert groups["Color"].findChild(QLineEdit, "object.color") is None
-        assert groups["Display"].findChild(QLineEdit, "object.vertex_size") is not None
+        assert groups["Display"].findChild(QLineEdit, "object.vertexsize") is not None
         assert not color.text() and color.width() == color.height()
         assert color.accessibleDescription() == "Mixed colors" and name.placeholderText() == "Mixed"
         mixed = color.icon().pixmap(16, 16).toImage()
@@ -626,9 +630,9 @@ def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path,
     scene = masonry_document.scene
     block = scene.objects[0]
     extension = scene.add_object(WallObject(item=block.item))
-    block.face_color[0] = Color.blue()
+    block.facecolor[0] = Color.blue()
     block.show_edges = False
-    original = block.face_color.default
+    original = block.facecolor.default
     viewer = Viewer(SceneDocument(scene))
     try:
         viewer.select_object(extension.guid)
@@ -649,7 +653,7 @@ def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path,
 
         viewer.select_object(block.guid)
         assert viewer.window.findChild(QLineEdit, "object.spacing") is None
-        face_color = viewer.window.findChild(QToolButton, "object.face_color")
+        face_color = viewer.window.findChild(QToolButton, "object.facecolor")
 
         def choose_green(initial, *_):
             assert initial.name() == original.hex
@@ -657,35 +661,35 @@ def test_object_settings_discover_core_fields_and_preserve_mesh_colors(tmp_path,
 
         monkeypatch.setattr(QColorDialog, "getColor", choose_green)
         face_color.click()
-        assert block.face_color.default == Color.green()
-        assert block.face_color[0] == Color.blue()
+        assert block.facecolor.default == Color.green()
+        assert block.facecolor[0] == Color.blue()
         assert viewer.editor.undo()
-        assert block.face_color.default == original
-        assert block.face_color[0] == Color.blue()
+        assert block.facecolor.default == original
+        assert block.facecolor[0] == Color.blue()
         assert viewer.editor.redo()
 
-        key_field = viewer.window.findChild(QLineEdit, "object.edge_keys")
+        key_field = viewer.window.findChild(QLineEdit, "object.edgekeys")
         edge = next(block.mesh.edges())
         assert key_field.text() == "All"
         key_field.selectAll()
         QTest.keyClicks(key_field, f"[[{edge[0]}, {edge[1]}]]")
         QTest.keyClick(key_field, Qt.Key.Key_Return)
         toggle = viewer.window.findChild(QCheckBox, "object.show_edges")
-        assert block.edge_keys == [edge]
+        assert block.edgekeys == [edge]
         assert not block.show_edges
         toggle.click()
         assert block.show_edges and block.selected_edges() == [edge]
         toggle.click()
         assert not block.show_edges
-        assert block.edge_keys == [edge]
+        assert block.edgekeys == [edge]
 
         scene.remove(extension)
         path = tmp_path / "settings.compasscene"
         viewer.save_document(path)
         restored = SceneFileStore().load(path).scene.object(block.guid)
-        assert restored.face_color.default == Color.green()
-        assert restored.face_color[0] == Color.blue()
-        assert not restored.show_edges and restored.edge_keys == [edge]
+        assert restored.facecolor.default == Color.green()
+        assert restored.facecolor[0] == Color.blue()
+        assert not restored.show_edges and restored.edgekeys == [edge]
     finally:
         viewer.window.close()
 
@@ -941,8 +945,8 @@ def test_native_strokes_and_round_markers_have_smooth_edges(application, samples
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    scene.add(Line([-1, -0.5, 0], [1, 0.6, 0]), stroke_color=Color.red(), stroke_width=2)
-    scene.add(Point(-0.7, 0.6, 0), color=Color.blue(), point_size=20)
+    scene.add(Line([-1, -0.5, 0], [1, 0.6, 0]), linecolor=Color.red(), linewidth=2)
+    scene.add(Point(-0.7, 0.6, 0), color=Color.blue(), pointsize=20)
     config = ViewerConfig(viewport=ViewportConfig(samples=samples, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -970,8 +974,8 @@ def test_native_mesh_strokes_keep_their_width_and_respect_foreground_faces(appli
     cover_mesh = Mesh.from_vertices_and_faces([[-0.15, -0.15, 0], [0.15, -0.15, 0], [0.15, 0.15, 0], [-0.15, 0.15, 0]], [[0, 1, 2, 3]])
     scene = Scene()
     edges = Color.from_hex("#243247")
-    surface = scene.add(grid, color=Color.from_hex("#CBD5E1"), edge_color=edges, edge_width=8, show_faces=True, show_edges=True, show_vertices=False)
-    cover = scene.add(cover_mesh, face_color=Color.green(), show=False, show_edges=False, show_vertices=False)
+    surface = scene.add(grid, color=Color.from_hex("#CBD5E1"), edgecolor=edges, edgewidth=8, show_faces=True, show_edges=True, show_vertices=False)
+    cover = scene.add(cover_mesh, facecolor=Color.green(), show=False, show_edges=False, show_vertices=False)
     config = ViewerConfig(viewport=ViewportConfig(samples=samples, initial_view=View.PERSPECTIVE, initial_render_mode=RenderMode.FLAT, show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1029,7 +1033,7 @@ def test_native_opaque_strokes_batch_across_owners_and_tint_only_the_selection(a
     heights = [-0.6, -0.2, 0.2, 0.6]
     colors = [Color.red(), Color.blue(), Color.red(), Color.green()]
     widths = [6, 6, 6, 12]
-    occurrences = [scene.add(Line([-1, y, 0], [1, y, 0]), stroke_color=color, stroke_width=width) for y, color, width in zip(heights, colors, widths)]
+    occurrences = [scene.add(Line([-1, y, 0], [1, y, 0]), linecolor=color, linewidth=width) for y, color, width in zip(heights, colors, widths)]
     config = ViewerConfig(appearance="light", viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1072,8 +1076,8 @@ def test_native_group_placement_updates_only_moved_mesh_buffers(application):
     old, new, fixed = -1.0, 0.0, 1.0
     group = scene.add_group("Moving assembly", transformation=Translation.from_vector([old, 0, 0]))
     mesh = Mesh.from_vertices_and_faces([[-0.3, -0.3, 0], [0.3, -0.3, 0], [0.3, 0.3, 0], [-0.3, 0.3, 0]], [[0, 1, 2, 3]])
-    moving = scene.add(mesh, parent=group, face_color=Color.red(), show_vertices=True, vertex_color=Color.blue())
-    other = scene.add(mesh, transformation=Translation.from_vector([fixed, 0, 0]), face_color=Color.green(), show_vertices=True)
+    moving = scene.add(mesh, parent=group, facecolor=Color.red(), show_vertices=True, vertexcolor=Color.blue())
+    other = scene.add(mesh, transformation=Translation.from_vector([fixed, 0, 0]), facecolor=Color.green(), show_vertices=True)
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False, background=(0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1277,12 +1281,12 @@ def test_native_selection_grid_theme_and_multisampling(application, appearance, 
         viewer.set_viewport_colors(ViewportColors())
         assert viewport.grabFramebuffer().pixelColor(center_x, center_y) == yellow
 
-        color = window.findChild(QToolButton, "object.face_color")
+        color = window.findChild(QToolButton, "object.facecolor")
         window.findChild(QScrollArea).ensureWidgetVisible(color)
         monkeypatch.setattr(QColorDialog, "getColor", lambda *args: QColor("#00ff00"))
         QTest.mouseClick(color, Qt.MouseButton.LeftButton)
         green = viewport.grabFramebuffer().pixelColor(center_x, center_y)
-        assert block.face_color.default.hex == "#00ff00"
+        assert block.facecolor.default.hex == "#00ff00"
         assert green.green() > yellow.green()
         viewer.run_action("viewer.undo")
         assert viewport.grabFramebuffer().pixelColor(center_x, center_y) == yellow
@@ -1335,14 +1339,15 @@ def test_native_point_draws_edits_and_reopens(application, tmp_path):
         highlighted = viewport.grabFramebuffer()
         np.testing.assert_allclose(highlighted.pixelColor(highlighted.rect().center()).getRgb()[:3], (255, 204, 0), atol=1)
 
-        size = window.findChild(QLineEdit, "object.point_size")
+        size = window.findChild(QLineEdit, "object.pointsize")
+        assert size.accessibleName() == "Point size"
         assert size.text() == "6.0"
         size.selectAll()
         QTest.keyClicks(size, "12")
         QTest.keyClick(size, Qt.Key.Key_Return)
-        assert marker.point_size == 12
+        assert marker.pointsize == 12
         assert viewer.editor.undo()
-        assert marker.point_size == 6
+        assert marker.pointsize == 6
         assert viewer.editor.redo()
 
         path = tmp_path / "point.compasscene"
@@ -1351,7 +1356,7 @@ def test_native_point_draws_edits_and_reopens(application, tmp_path):
         restored = viewer.scene.object(marker.guid)
         assert isinstance(restored, PointObject)
         assert restored.point.guid == point.guid and restored.point == point
-        assert restored.color == Color.red() and restored.point_size == 12
+        assert restored.color == Color.red() and restored.pointsize == 12
 
         image = viewport.grabFramebuffer()
         red = np.array([255, 0, 0])
@@ -1370,10 +1375,10 @@ def test_native_points_and_vertices_have_distinct_drawn_and_pickable_footprints(
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    point = scene.add(Point(-1, 0, 0), color=Color.red(), point_size=24)
-    cloud = scene.add(Pointcloud([[0, 0, 0]]), color=Color.green(), point_size=24)
+    point = scene.add(Point(-1, 0, 0), color=Color.red(), pointsize=24)
+    cloud = scene.add(Pointcloud([[0, 0, 0]]), color=Color.green(), pointsize=24)
     mesh = Mesh.from_vertices_and_faces([[1, 0, 0], [1.4, 0.2, 0], [1, 0.35, 0]], [[0, 1, 2]])
-    vertex = scene.add(mesh, show_faces=False, show_edges=False, show_vertices=True, vertex_keys=[0], vertex_color=Color.blue(), vertex_size=24)
+    vertex = scene.add(mesh, show_faces=False, show_edges=False, show_vertices=True, vertexkeys=[0], vertexcolor=Color.blue(), vertexsize=24)
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=mode, show_grid=False, background=(0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1417,21 +1422,22 @@ def test_native_line_picks_near_thin_stroke_and_reopens_with_edited_width(applic
         assert QTest.qWaitForWindowExposed(window, 4000)
         image = viewport.grabFramebuffer()
         pixels = _pixels(image).reshape(image.height(), image.width(), 4)
-        red = np.argwhere(np.all(pixels[:, :, :3] == channel_color(occurrence, "stroke_color").rgb255, axis=2))
+        red = np.argwhere(np.all(pixels[:, :, :3] == channel_color(occurrence, "linecolor").rgb255, axis=2))
         assert len(red) > 30
         y, x = (red.mean(axis=0) + 0.5) / viewport.devicePixelRatioF()
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y) + 3))
         assert viewer.selected_object_guid == occurrence.guid
 
-        width = window.findChild(QLineEdit, "object.stroke_width")
+        width = window.findChild(QLineEdit, "object.linewidth")
+        assert width.accessibleName() == "Line width"
         assert float(width.text()) == 1.0
         window.findChild(QScrollArea).ensureWidgetVisible(width)
         width.selectAll()
         QTest.keyClicks(width, "5")
         QTest.keyClick(width, Qt.Key.Key_Return)
-        assert occurrence.stroke_width == 5.0
-        assert viewer.editor.undo() and occurrence.stroke_width == 1.0
-        assert viewer.editor.redo() and occurrence.stroke_width == 5.0
+        assert occurrence.linewidth == 5.0
+        assert viewer.editor.undo() and occurrence.linewidth == 1.0
+        assert viewer.editor.redo() and occurrence.linewidth == 5.0
 
         path = tmp_path / "line.compasscene"
         viewer.save_document(path)
@@ -1439,7 +1445,7 @@ def test_native_line_picks_near_thin_stroke_and_reopens_with_edited_width(applic
         restored = viewer.scene.object(occurrence.guid)
         assert isinstance(restored, LineObject)
         assert restored.line.guid == line.guid and restored.line == line
-        assert restored.stroke_width == 5.0 and restored.color == Color.red() and restored.show
+        assert restored.linewidth == 5.0 and restored.color == Color.red() and restored.show
     finally:
         window.close()
 
@@ -1468,7 +1474,7 @@ def test_native_arc_settings_endpoint_gap_and_archive(application, tmp_path):
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
         pixel_color = _pixels(viewport.grabFramebuffer())[:, :3]
-        assert np.any(np.all(pixel_color == channel_color(occurrence, "stroke_color").rgb255, axis=1))
+        assert np.any(np.all(pixel_color == channel_color(occurrence, "linecolor").rgb255, axis=1))
         midpoint = arc.point_at(0.5)
         gap = arc.center - (midpoint - arc.center)
         pick(gap)
@@ -1478,23 +1484,23 @@ def test_native_arc_settings_endpoint_gap_and_archive(application, tmp_path):
         assert viewer.selected_object_guid == occurrence.guid
         assert window.findChild(QToolButton, "object.color") is not None
         assert window.findChild(QCheckBox, "object.show").isChecked()
-        width = window.findChild(QLineEdit, "object.stroke_width")
+        width = window.findChild(QLineEdit, "object.linewidth")
         width.selectAll()
         QTest.keyClicks(width, "5")
         QTest.keyClick(width, Qt.Key.Key_Return)
-        assert occurrence.stroke_width == 5
-        assert viewer.editor.undo() and occurrence.stroke_width == 1
-        assert viewer.editor.redo() and occurrence.stroke_width == 5
+        assert occurrence.linewidth == 5
+        assert viewer.editor.undo() and occurrence.linewidth == 1
+        assert viewer.editor.redo() and occurrence.linewidth == 5
 
         show_endpoints = window.findChild(QCheckBox, "object.show_endpoints")
         assert not show_endpoints.isChecked()
         show_endpoints.click()
         assert occurrence.show_endpoints
-        endpoint_size = window.findChild(QLineEdit, "object.endpoint_size")
+        endpoint_size = window.findChild(QLineEdit, "object.endpointsize")
         endpoint_size.selectAll()
         QTest.keyClicks(endpoint_size, "18")
         QTest.keyClick(endpoint_size, Qt.Key.Key_Return)
-        assert occurrence.endpoint_size == 18
+        assert occurrence.endpointsize == 18
         pick(arc.point_at(1), offset=7)
         assert viewer.selected_object_guid == occurrence.guid
         show_endpoints.click()
@@ -1508,8 +1514,8 @@ def test_native_arc_settings_endpoint_gap_and_archive(application, tmp_path):
         restored = viewer.scene.object(occurrence.guid)
         assert isinstance(restored, ArcObject)
         assert restored.arc == arc and restored.arc.guid == arc.guid
-        assert restored.stroke_width == 5 and restored.color == Color.red()
-        assert restored.show_endpoints and restored.endpoint_size == 18
+        assert restored.linewidth == 5 and restored.color == Color.red()
+        assert restored.show_endpoints and restored.endpointsize == 18
         pick(restored.arc.point_at(1), offset=7)
         assert viewer.selected_object_guid == occurrence.guid
     finally:
@@ -1551,8 +1557,8 @@ def test_native_parametric_curve_settings_picking_and_reopen(application, tmp_pa
         assert viewer.editor.undo() and target.resolution == 8
         assert viewer.editor.redo() and target.resolution == 16
         window.findChild(QCheckBox, "object.show_endpoints").click()
-        window.findChild(QCheckBox, "object.show_stroke").click()
-        assert target.show_endpoints and not target.show_stroke
+        window.findChild(QCheckBox, "object.show_lines").click()
+        assert target.show_endpoints and not target.show_lines
         pick(0.5)
         assert viewer.selected_object_guid is None
         pick(0)
@@ -1564,7 +1570,7 @@ def test_native_parametric_curve_settings_picking_and_reopen(application, tmp_pa
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, CurveObject) and isinstance(restored.curve, Bezier)
         assert restored.curve.guid == curve.guid and restored.curve.points == curve.points
-        assert restored.resolution == 16 and restored.show_endpoints and not restored.show_stroke
+        assert restored.resolution == 16 and restored.show_endpoints and not restored.show_lines
         pick(0)
         assert viewer.selected_object_guid == target.guid
     finally:
@@ -1582,8 +1588,8 @@ def test_native_parametric_surface_lighting_interpolates_analytic_normals(applic
         surface,
         color=Color.red(),
         transformation=Translation.from_vector([-1.4, 0, 0]),
-        u_resolution=8,
-        v_resolution=2,
+        uresolution=8,
+        vresolution=2,
         show_boundary=False,
     )
     scene.add(
@@ -1631,7 +1637,7 @@ def test_native_surface_settings_picking_and_reopen(application, tmp_path):
 
     scene = Scene()
     surface = PlanarSurface(1.6, 1.4, frame=Frame([-0.8, -0.7, 0]))
-    target = scene.add(surface, u_resolution=2, v_resolution=2, color=Color.red(), isocurve_color=Color.green())
+    target = scene.add(surface, uresolution=2, vresolution=2, color=Color.red(), isocurvecolor=Color.green())
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = viewer._viewport
@@ -1651,13 +1657,13 @@ def test_native_surface_settings_picking_and_reopen(application, tmp_path):
         assert framebuffer.pixelColor(framebuffer.rect().center()).red() == 255
         pick(0.2, 0.3)
         assert viewer.selected_object_guid == target.guid
-        resolution = window.findChild(QLineEdit, "object.u_resolution")
+        resolution = window.findChild(QLineEdit, "object.uresolution")
         resolution.selectAll()
         QTest.keyClicks(resolution, "4")
         QTest.keyClick(resolution, Qt.Key.Key_Return)
-        assert target.u_resolution == 4 and viewer._presenter.drawing.vertices.shape == (48, 6)
-        assert viewer.editor.undo() and target.u_resolution == 2
-        assert viewer.editor.redo() and target.u_resolution == 4
+        assert target.uresolution == 4 and viewer._presenter.drawing.vertices.shape == (48, 6)
+        assert viewer.editor.undo() and target.uresolution == 2
+        assert viewer.editor.redo() and target.uresolution == 4
         for setting in ("show_fill", "show_boundary", "show_isocurves"):
             window.findChild(QCheckBox, f"object.{setting}").click()
         assert not target.show_fill and not target.show_boundary and target.show_isocurves
@@ -1672,7 +1678,7 @@ def test_native_surface_settings_picking_and_reopen(application, tmp_path):
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, SurfaceObject) and restored.surface == surface
         assert restored.surface.guid == surface.guid
-        assert restored.u_resolution == 4 and restored.isocurve_color == Color.green()
+        assert restored.uresolution == 4 and restored.isocurvecolor == Color.green()
         assert not restored.show_fill and not restored.show_boundary and restored.show_isocurves
         pick(0, 0.3)
         assert viewer.selected_object_guid == target.guid
@@ -1686,7 +1692,7 @@ def test_native_periodic_surface_seam_follows_boundary_visibility_and_picking(ap
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    target = scene.add(CylindricalSurface(1), color=Color.red(), boundary_color=Color.green(), boundary_width=4)
+    target = scene.add(CylindricalSurface(1), color=Color.red(), boundarycolor=Color.green(), boundarywidth=4)
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.RIGHT, show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1722,7 +1728,7 @@ def test_native_shape_seam_settings_picking_and_reopen(application, tmp_path):
 
     scene = Scene()
     cylinder = Cylinder(1, 2)
-    target = scene.add(cylinder, color=Color.red(), edge_color=Color.green(), edge_width=4, u_resolution=8)
+    target = scene.add(cylinder, color=Color.red(), edgecolor=Color.green(), edgewidth=4, uresolution=8)
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.RIGHT, show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -1736,13 +1742,13 @@ def test_native_shape_seam_settings_picking_and_reopen(application, tmp_path):
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=center)
         assert viewer.selected_object_guid == target.guid
 
-        resolution = window.findChild(QLineEdit, "object.u_resolution")
+        resolution = window.findChild(QLineEdit, "object.uresolution")
         resolution.selectAll()
         QTest.keyClicks(resolution, "12")
         QTest.keyClick(resolution, Qt.Key.Key_Return)
-        assert target.u_resolution == 12 and len(viewer._presenter.drawing.vertices) == 144
-        assert viewer.editor.undo() and target.u_resolution == 8
-        assert viewer.editor.redo() and target.u_resolution == 12
+        assert target.uresolution == 12 and len(viewer._presenter.drawing.vertices) == 144
+        assert viewer.editor.undo() and target.uresolution == 8
+        assert viewer.editor.redo() and target.uresolution == 12
 
         window.findChild(QCheckBox, "object.show_fill").click()
         viewer.set_render_mode(RenderMode.WIREFRAME)
@@ -1755,7 +1761,7 @@ def test_native_shape_seam_settings_picking_and_reopen(application, tmp_path):
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, ShapeObject) and isinstance(restored.shape, Cylinder)
         assert restored.shape.guid == cylinder.guid and restored.shape.__data__ == cylinder.__data__
-        assert restored.u_resolution == 12 and restored.edge_color == Color.green() and not restored.show_fill
+        assert restored.uresolution == 12 and restored.edgecolor == Color.green() and not restored.show_fill
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=center)
         assert viewer.selected_object_guid == target.guid
     finally:
@@ -1770,7 +1776,14 @@ def test_native_box_vertex_visibility_occlusion_and_archive(application, tmp_pat
     scene = Scene()
     old = scene.add_object(ShapeObject(item=box, show_edges=False, color=Color.red()))
     legacy = tmp_path / "legacy-box.compasscene"
-    SceneFileStore().save(SceneDocument(scene), legacy)
+    payload = loads(scene.to_jsonstring())
+    payload["data"]["version"] = 8
+    shape_state = payload["data"]["objects"][1]["data"]["extensions"]["compas.scene.ShapeObject"]
+    for current, previous in (("edgecolor", "edge_color"), ("edgewidth", "edge_width"), ("uresolution", "u_resolution"), ("vresolution", "v_resolution")):
+        shape_state[previous] = shape_state.pop(current)
+    with ZipFile(legacy, "w") as archive:
+        archive.writestr("scene.json", dumps(payload))
+        archive.writestr("items.json", json_dumps([box]))
     viewer = Viewer(SceneDocument(Scene()), config=ViewerConfig(viewport=ViewportConfig(show_grid=False)))
     viewer.open_document(legacy)
     window = viewer.window
@@ -1794,11 +1807,11 @@ def test_native_box_vertex_visibility_occlusion_and_archive(application, tmp_pat
         viewer.select_object(target.guid)
         toggle = window.findChild(QCheckBox, "object.show_vertices")
         assert toggle is not None and not toggle.isChecked()
-        assert window.findChild(QLineEdit, "object.u_resolution") is None
+        assert window.findChild(QLineEdit, "object.uresolution") is None
         toggle.click()
         assert target.show_vertices and viewer.editor.undo() and not target.show_vertices
         assert viewer.editor.redo() and target.show_vertices
-        target.update_editable_attribute("vertex_color", Color.green())
+        target.update_editable_attribute("vertexcolor", Color.green())
         viewer.refresh_scene()
         viewer.select_object(None)
 
@@ -1818,7 +1831,7 @@ def test_native_box_vertex_visibility_occlusion_and_archive(application, tmp_pat
         viewer.open_document(path)
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, BoxObject) and restored.box.guid == box.guid
-        assert restored.show_vertices and restored.vertex_color == Color.green() and not restored.show_fill
+        assert restored.show_vertices and restored.vertexcolor == Color.green() and not restored.show_fill
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=pixel(project(box.points[0]), viewport.width(), viewport.height()))
         assert viewer.selected_object_guid == restored.guid
     finally:
@@ -1894,7 +1907,7 @@ def test_native_graph_picking_navigation_and_reopen(application, tmp_path):
     graph.add_node("outlet", x=0.8, enabled=False)
     graph.add_edge("inlet", "outlet")
     scene = Scene()
-    target = scene.add(graph, name="Distribution", node_size=14, edge_width=3)
+    target = scene.add(graph, name="Distribution", nodesize=14, edgewidth=3)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = viewer._viewport
@@ -1951,12 +1964,12 @@ def test_native_volmesh_shared_face_blends_once_and_reopens(application, tmp_pat
         name="Shared interface",
         show_cells=False,
         show_faces=True,
-        face_keys=[shared, opposite],
+        facekeys=[shared, opposite],
         show_edges=False,
-        face_color=Color.red(),
-        vertex_keys=[vertex],
-        vertex_color=Color.green(),
-        vertex_size=14,
+        facecolor=Color.red(),
+        vertexkeys=[vertex],
+        vertexcolor=Color.green(),
+        vertexsize=14,
     )
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.RIGHT, initial_render_mode=RenderMode.GHOSTED, show_grid=False, background=(0, 0, 0)))
     viewer = Viewer(SceneDocument(scene), config=config)
@@ -1991,8 +2004,8 @@ def test_native_volmesh_shared_face_blends_once_and_reopens(application, tmp_pat
         viewer.open_document(path)
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, VolMeshObject) and restored.volmesh.guid == grid.guid
-        assert restored.show_faces and restored.face_keys == [shared, opposite] and not restored.show_cells
-        assert restored.show_vertices and restored.vertex_keys == [vertex]
+        assert restored.show_faces and restored.facekeys == [shared, opposite] and not restored.show_cells
+        assert restored.show_vertices and restored.vertexkeys == [vertex]
         QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=sample((1, 0.28, 0.64), (128, 0, 0)))
         assert viewer.selected_object_guid == target.guid
         window.findChild(QCheckBox, "object.show_faces").click()
@@ -2012,8 +2025,8 @@ def test_native_polygon_and_polyline_settings_picking_and_reopen(application, tm
     scene = Scene()
     polygon = Polygon([[-1.1, -0.7, 0], [-0.1, -0.7, 0], [-0.1, 0.05, 0], [-0.5, 0.05, 0], [-0.5, 0.7, 0], [-1.1, 0.7, 0]])
     path = Polyline([[0.4, -0.6, 0], [1.0, 0, 0], [1.7, 0.55, 0]])
-    region = scene.add(polygon, name="Region", color=Color.red(), boundary_color=Color.blue(), boundary_width=2)
-    route = scene.add(path, name="Route", color=Color.green(), stroke_width=3)
+    region = scene.add(polygon, name="Region", color=Color.red(), boundarycolor=Color.blue(), boundarywidth=2)
+    route = scene.add(path, name="Route", color=Color.green(), linewidth=3)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = viewer._viewport
@@ -2032,8 +2045,8 @@ def test_native_polygon_and_polyline_settings_picking_and_reopen(application, tm
         assert viewer.selected_object_guid == region.guid
         fill = window.findChild(QCheckBox, "object.show_fill")
         assert fill.isChecked()
-        assert window.findChild(QToolButton, "object.boundary_color") is not None
-        assert window.findChild(QLineEdit, "object.boundary_width").text() == "2.0"
+        assert window.findChild(QToolButton, "object.boundarycolor") is not None
+        assert window.findChild(QLineEdit, "object.boundarywidth").text() == "2.0"
         fill.click()
         assert not region.show_fill and region.show_boundary
         pick(-0.9, 0.35)
@@ -2052,11 +2065,11 @@ def test_native_polygon_and_polyline_settings_picking_and_reopen(application, tm
         pick(0.7, -0.3)
         assert viewer.selected_object_guid == route.guid
         assert window.findChild(QCheckBox, "object.show_fill") is None
-        width = window.findChild(QLineEdit, "object.stroke_width")
+        width = window.findChild(QLineEdit, "object.linewidth")
         width.selectAll()
         QTest.keyClicks(width, "5")
         QTest.keyClick(width, Qt.Key.Key_Return)
-        assert route.stroke_width == 5 and route.polyline is path
+        assert route.linewidth == 5 and route.polyline is path
 
         filename = tmp_path / "polygon-and-polyline.compasscene"
         viewer.save_document(filename)
@@ -2066,8 +2079,8 @@ def test_native_polygon_and_polyline_settings_picking_and_reopen(application, tm
         assert isinstance(loaded_region, PolygonObject) and isinstance(loaded_route, PolylineObject)
         assert loaded_region.polygon.guid == polygon.guid and loaded_region.polygon == polygon
         assert loaded_route.polyline.guid == path.guid and loaded_route.polyline == path
-        assert loaded_region.show_fill and not loaded_region.show_boundary and loaded_region.boundary_color == Color.blue()
-        assert loaded_route.stroke_width == 5
+        assert loaded_region.show_fill and not loaded_region.show_boundary and loaded_region.boundarycolor == Color.blue()
+        assert loaded_route.linewidth == 5
         pick(0.7, -0.3)
         assert viewer.selected_object_guid == route.guid
     finally:
@@ -2084,7 +2097,7 @@ def test_native_polygonal_surface_settings_picking_and_reopen(application, tmp_p
         [[-1, -1, 0], [0, -1, 0], [1, -1, 0], [-1, 1, 0], [0, 1, 0], [1, 1, 0]],
         [[0, 1, 4, 3], [1, 2, 5, 4]],
     )
-    target = scene.add(surface, face_keys=[0], face_color=Color.red(), edge_color=Color.blue())
+    target = scene.add(surface, facekeys=[0], facecolor=Color.red(), edgecolor=Color.blue())
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     viewport = viewer._viewport
     window = viewer.window
@@ -2107,21 +2120,21 @@ def test_native_polygonal_surface_settings_picking_and_reopen(application, tmp_p
         for channel in ("vertices", "edges", "faces"):
             assert window.findChild(QCheckBox, f"object.show_{channel}") is not None
         for component in ("vertex", "edge", "face"):
-            assert window.findChild(QLineEdit, f"object.{component}_keys") is not None
-            assert window.findChild(QToolButton, f"object.{component}_color") is not None
+            assert window.findChild(QLineEdit, f"object.{component}keys") is not None
+            assert window.findChild(QToolButton, f"object.{component}color") is not None
 
         window.findChild(QCheckBox, "object.show_faces").click()
-        assert not target.show_faces and target.face_keys == [0]
+        assert not target.show_faces and target.facekeys == [0]
         assert viewer.editor.undo() and target.show_faces
         assert viewer.editor.redo() and not target.show_faces
         assert viewer.editor.undo() and target.show_faces
-        vertex_keys = window.findChild(QLineEdit, "object.vertex_keys")
+        vertex_keys = window.findChild(QLineEdit, "object.vertexkeys")
         assert vertex_keys.text() == "All"
         vertex_keys.selectAll()
         QTest.keyClicks(vertex_keys, "[0, 3]")
         QTest.keyClick(vertex_keys, Qt.Key.Key_Return)
         window.findChild(QCheckBox, "object.show_vertices").click()
-        assert target.show_vertices and target.vertex_keys == [0, 3]
+        assert target.show_vertices and target.vertexkeys == [0, 3]
 
         viewer.set_render_mode(RenderMode.WIREFRAME)
         pick(-0.5, 0)
@@ -2136,8 +2149,8 @@ def test_native_polygonal_surface_settings_picking_and_reopen(application, tmp_p
         assert isinstance(loaded, PolygonalSurfaceObject)
         assert loaded.surface.guid == surface.guid
         assert loaded.surface.vertices == surface.vertices and loaded.surface.faces == surface.faces
-        assert loaded.show_faces and loaded.show_vertices and not loaded.show_edges and loaded.face_keys == [0]
-        assert loaded.vertex_keys == [0, 3]
+        assert loaded.show_faces and loaded.show_vertices and not loaded.show_edges and loaded.facekeys == [0]
+        assert loaded.vertexkeys == [0, 3]
         pick(0, 0)
         assert viewer.selected_object_guid == target.guid
     finally:
@@ -2218,7 +2231,7 @@ def test_native_closed_conic_channels_edit_pick_and_reopen_in_mixed_scene(applic
     scene = Scene()
     mesh = scene.add(Box(1).to_tessellation().to_mesh(), transformation=Translation.from_vector([-2.5, 0, 0]))
     point = scene.add(Point(2.5, 0, 0), color=Color.blue())
-    target = scene.add(conic, color=Color.red(), center_size=12)
+    target = scene.add(conic, color=Color.red(), centersize=12)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = window.findChild(QOpenGLWidget)
@@ -2243,26 +2256,26 @@ def test_native_closed_conic_channels_edit_pick_and_reopen_in_mixed_scene(applic
     window.show()
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        pick_color(channel_color(target, "stroke_color").rgb255, outline=True)
+        pick_color(channel_color(target, "linecolor").rgb255, outline=True)
         assert not len(color_pixels([0, 255, 0]))
 
-        center_color = window.findChild(QToolButton, "object.center_color")
+        center_color = window.findChild(QToolButton, "object.centercolor")
         window.findChild(QScrollArea).ensureWidgetVisible(center_color)
         monkeypatch.setattr(QColorDialog, "getColor", lambda *args: QColor("#00ff00"))
         QTest.mouseClick(center_color, Qt.MouseButton.LeftButton)
         center = window.findChild(QCheckBox, "object.show_center")
-        stroke = window.findChild(QCheckBox, "object.show_stroke")
+        stroke = window.findChild(QCheckBox, "object.show_lines")
         for control in (center, stroke):
             window.findChild(QScrollArea).ensureWidgetVisible(control)
             option = QStyleOptionButton()
             option.initFrom(control)
             indicator = control.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, control)
             QTest.mouseClick(control, Qt.MouseButton.LeftButton, pos=indicator.center())
-        assert target.show_center and not target.show_stroke
-        assert viewer.editor.undo() and target.show_stroke and target.show_center
-        assert viewer.editor.redo() and not target.show_stroke and target.show_center
+        assert target.show_center and not target.show_lines
+        assert viewer.editor.undo() and target.show_lines and target.show_center
+        assert viewer.editor.redo() and not target.show_lines and target.show_center
         viewer.select_object(None)
-        assert not len(color_pixels(channel_color(target, "stroke_color").rgb255))
+        assert not len(color_pixels(channel_color(target, "linecolor").rgb255))
         pick_color([0, 255, 0])
 
         path = tmp_path / "conic.compasscene"
@@ -2270,9 +2283,9 @@ def test_native_closed_conic_channels_edit_pick_and_reopen_in_mixed_scene(applic
         viewer.open_document(path)
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, object_type) and restored.item == conic
-        assert restored.item.guid == conic.guid and restored.stroke_width == 1
-        assert restored.show_center and not restored.show_stroke and restored.center_size == 12
-        assert restored.center_color == Color.green() and restored.color == Color.red()
+        assert restored.item.guid == conic.guid and restored.linewidth == 1
+        assert restored.show_center and not restored.show_lines and restored.centersize == 12
+        assert restored.centercolor == Color.green() and restored.color == Color.red()
         assert viewer._presenter.drawing.object_guids == {mesh.guid, point.guid, target.guid}
         pick_color([0, 255, 0])
     finally:
@@ -2285,7 +2298,7 @@ def test_native_unbounded_conic_span_controls_picking_and_archive(application, t
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    target = scene.add(conic, color=Color.red(), stroke_width=3)
+    target = scene.add(conic, color=Color.red(), linewidth=3)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = viewer._viewport
@@ -2301,10 +2314,10 @@ def test_native_unbounded_conic_span_controls_picking_and_archive(application, t
 
     try:
         assert QTest.qWaitForWindowExposed(window, 4000)
-        assert np.any(np.all(_pixels(viewport.grabFramebuffer())[:, :3] == channel_color(target, "stroke_color").rgb255, axis=1))
+        assert np.any(np.all(_pixels(viewport.grabFramebuffer())[:, :3] == channel_color(target, "linecolor").rgb255, axis=1))
         pick(0)
-        start = window.findChild(QLineEdit, "object.start_parameter")
-        end = window.findChild(QLineEdit, "object.end_parameter")
+        start = window.findChild(QLineEdit, "object.startparameter")
+        end = window.findChild(QLineEdit, "object.endparameter")
         assert float(start.text()) == -1 and float(end.text()) == 1
         start.selectAll()
         QTest.keyClicks(start, "-1.5")
@@ -2324,7 +2337,7 @@ def test_native_unbounded_conic_span_controls_picking_and_archive(application, t
         restored = viewer.scene.object(target.guid)
         assert isinstance(restored, object_type) and restored.item == conic
         assert restored.item.guid == conic.guid and restored.display_domain == (-1.5, 1.0)
-        assert restored.show_endpoints and restored.stroke_width == 3
+        assert restored.show_endpoints and restored.linewidth == 3
         pick(-1.5)
     finally:
         window.close()
@@ -2335,9 +2348,9 @@ def test_native_reference_geometry_picking_editing_and_archive(application, tmp_
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    frame = scene.add(Frame([-2.5, 0, 0]), axis_length=0.8, axis_width=3)
-    plane = scene.add(Plane.worldXY(), base_size=1.2, color=Color.blue())
-    vector = scene.add(Vector(1, 0, 0), anchor=Point(1.5, 0, 0), color=Color.red(), stroke_width=3)
+    frame = scene.add(Frame([-2.5, 0, 0]), axislength=0.8, axiswidth=3)
+    plane = scene.add(Plane.worldXY(), basesize=1.2, color=Color.blue())
+    vector = scene.add(Vector(1, 0, 0), anchor=Point(1.5, 0, 0), color=Color.red(), linewidth=3)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
     viewport = viewer._viewport
@@ -2364,16 +2377,16 @@ def test_native_reference_geometry_picking_editing_and_archive(application, tmp_
         assert window.findChild(QCheckBox, "object.show_lines") is None
         window.findChild(QCheckBox, "object.show_origin").click()
         assert frame.show_origin
-        edit("axis_length", "1.0")
-        assert frame.axis_length == 1.0
+        edit("axislength", "1.0")
+        assert frame.axislength == 1.0
         pick([0, 0, 0], plane)
         for name in ("show_lines", "show_surfaces", "show_points"):
             assert window.findChild(QCheckBox, f"object.{name}") is None
         assert len([batch for batch in viewer._presenter.drawing.components if batch.guid == plane.guid]) == 2
         assert window.findChild(QCheckBox, "object.show_base").isChecked()
         assert not window.findChild(QCheckBox, "object.show_normal").isChecked()
-        edit("base_size", "1.4")
-        assert plane.base_size == 1.4
+        edit("basesize", "1.4")
+        assert plane.basesize == 1.4
         window.findChild(QCheckBox, "object.show_normal").click()
         window.findChild(QCheckBox, "object.show_base").click()
         assert not plane.show_base and plane.show_normal
@@ -2398,8 +2411,8 @@ def test_native_reference_geometry_picking_editing_and_archive(application, tmp_
         restored_frame = viewer.scene.object(frame.guid)
         restored_plane = viewer.scene.object(plane.guid)
         restored_vector = viewer.scene.object(vector.guid)
-        assert isinstance(restored_frame, FrameObject) and restored_frame.axis_length == 1.0 and restored_frame.show_origin
-        assert isinstance(restored_plane, PlaneObject) and restored_plane.base_size == 1.4 and not restored_plane.show_base and restored_plane.show_normal
+        assert isinstance(restored_frame, FrameObject) and restored_frame.axislength == 1.0 and restored_frame.show_origin
+        assert isinstance(restored_plane, PlaneObject) and restored_plane.basesize == 1.4 and not restored_plane.show_base and restored_plane.show_normal
         assert isinstance(restored_vector, VectorObject) and restored_vector.anchor == Point(1.5, 0.3, 0) and restored_vector.show_anchor
         for original, restored in ((frame, restored_frame), (plane, restored_plane), (vector, restored_vector)):
             assert original.item_guid == restored.item_guid and original.item == restored.item
@@ -2413,8 +2426,8 @@ def test_native_arrowhead_overlay_is_drawn_and_pickable_over_foreground_geometry
         pytest.skip("This check needs a native Qt desktop and OpenGL.")
 
     scene = Scene()
-    vector = scene.add(Vector(1, 0, 0), anchor=Point(-0.8, 0, 0), stroke_width=3, color=Color.red())
-    scene.add(Plane([0.2, 0, 0.4], [0, 0, 1]), base_size=0.5, color=Color.blue())
+    vector = scene.add(Vector(1, 0, 0), anchor=Point(-0.8, 0, 0), linewidth=3, color=Color.red())
+    scene.add(Plane([0.2, 0, 0.4], [0, 0, 1]), basesize=0.5, color=Color.blue())
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -2450,7 +2463,7 @@ def test_native_vertex_marker_covers_its_own_sloping_face(application, mode, mar
     vertex = [-0.5, -0.5, -0.25]
     mesh = Mesh.from_vertices_and_faces([vertex, [0.5, -0.5, 0.25], [0.5, 0.5, 0.25], [-0.5, 0.5, -0.25]], [[0, 1, 2, 3]])
     scene = Scene()
-    scene.add(mesh, show_vertices=True, vertex_keys=[0], vertex_size=22, vertex_color=Color.red(), face_color=Color.blue())
+    scene.add(mesh, show_vertices=True, vertexkeys=[0], vertexsize=22, vertexcolor=Color.red(), facecolor=Color.blue())
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=mode, background=(0, 0, 0), show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     viewport = viewer._viewport
@@ -2469,7 +2482,7 @@ def test_native_vertex_marker_covers_its_own_sloping_face(application, mode, mar
             return image.pixelColor(px, py).getRgb()[:3]
 
         np.testing.assert_allclose(marker_pixel(), marker_rgb, atol=2)
-        scene.add(Plane([-0.5, -0.5, 0.5], [0, 0, 1]), base_size=0.4, color=Color.green())
+        scene.add(Plane([-0.5, -0.5, 0.5], [0, 0, 1]), basesize=0.4, color=Color.green())
         viewer.refresh_scene()
         assert marker_pixel()[0] == 0 and marker_pixel()[1] > 0
     finally:
@@ -2493,16 +2506,16 @@ def test_native_mesh_vertex_respects_foreground_primitives_in_same_mesh(applicat
     target = scene.add(
         mesh,
         show_faces=not explicit_edges,
-        face_keys=[0],
-        face_color=Color.blue(),
+        facekeys=[0],
+        facecolor=Color.blue(),
         show_edges=explicit_edges,
-        edge_keys=[(0, 1)],
-        edge_color=Color.blue(),
-        edge_width=10,
+        edgekeys=[(0, 1)],
+        edgecolor=Color.blue(),
+        edgewidth=10,
         show_vertices=True,
-        vertex_keys=[0],
-        vertex_size=22,
-        vertex_color=Color.red(),
+        vertexkeys=[0],
+        vertexsize=22,
+        vertexcolor=Color.red(),
     )
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=mode, background=(0, 0, 0), show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
@@ -2522,9 +2535,9 @@ def test_native_mesh_vertex_respects_foreground_primitives_in_same_mesh(applicat
 
         assert marker_pixel()[0] >= 127
         if explicit_edges:
-            target.edge_keys = [(0, 1), (4, 5)]
+            target.edgekeys = [(0, 1), (4, 5)]
         else:
-            target.face_keys = [0, 1]
+            target.facekeys = [0, 1]
         viewer.refresh_scene()
         red, green, blue = marker_pixel()
         assert red == green == 0 and blue >= 127
@@ -2541,11 +2554,11 @@ def test_native_planar_region_polyhedron_and_pointcloud_pick_and_reopen(applicat
         [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]],
         holes=[[[-0.35, -0.35, 0], [-0.35, 0.35, 0], [0.35, 0.35, 0], [0.35, -0.35, 0]]],
     )
-    region_object = scene.add(region, transformation=Translation.from_vector([-4, 0, 0]), boundary_width=3)
+    region_object = scene.add(region, transformation=Translation.from_vector([-4, 0, 0]), boundarywidth=3)
     solid = Polyhedron.from_platonicsolid(6)
-    solid_object = scene.add(solid, show_edges=True, show_vertices=True, vertex_size=7)
+    solid_object = scene.add(solid, show_edges=True, show_vertices=True, vertexsize=7)
     cloud = Pointcloud([[0, 0, 0], [0.3, 0.45, 0], [0.4, -0.3, 0]])
-    cloud_object = scene.add(cloud, transformation=Translation.from_vector([3, 0, 0]), point_size=12)
+    cloud_object = scene.add(cloud, transformation=Translation.from_vector([3, 0, 0]), pointsize=12)
     copy_object = scene.add(cloud, transformation=Translation.from_vector([4.8, 0, 0]))
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     window = viewer.window
@@ -2588,11 +2601,11 @@ def test_native_planar_region_polyhedron_and_pointcloud_pick_and_reopen(applicat
         restored_solid = viewer.scene.object(solid_object.guid)
         restored_cloud = viewer.scene.object(cloud_object.guid)
         restored_copy = viewer.scene.object(copy_object.guid)
-        assert isinstance(restored_region, PlanarRegionObject) and restored_region.region == region and restored_region.boundary_width == 3
+        assert isinstance(restored_region, PlanarRegionObject) and restored_region.region == region and restored_region.boundarywidth == 3
         assert isinstance(restored_solid, PolyhedronObject) and restored_solid.show_vertices
         assert restored_solid.polyhedron.guid == solid.guid
         assert restored_solid.polyhedron.to_vertices_and_faces() == solid.to_vertices_and_faces()
-        assert isinstance(restored_cloud, PointcloudObject) and restored_cloud.point_size == 12 and restored_cloud.pointcloud == cloud
+        assert isinstance(restored_cloud, PointcloudObject) and restored_cloud.pointsize == 12 and restored_cloud.pointcloud == cloud
         assert restored_copy.item is restored_cloud.pointcloud
         assert pick(-4, 0) is None
         assert pick(3, 0) == restored_cloud.guid
@@ -2610,13 +2623,13 @@ def test_native_mesh_subset_draws_and_picks_edges_and_vertices(application):
         mesh,
         show_faces=False,
         show_edges=True,
-        edge_keys=[(0, 1)],
+        edgekeys=[(0, 1)],
         show_vertices=True,
-        vertex_keys=[2],
-        vertex_color=Color.red(),
-        edge_color=Color.green(),
-        vertex_size=11,
-        edge_width=8,
+        vertexkeys=[2],
+        vertexcolor=Color.red(),
+        edgecolor=Color.green(),
+        vertexsize=11,
+        edgewidth=8,
     )
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
@@ -2709,44 +2722,44 @@ def test_automatic_mesh_color_edits_preserve_overrides_and_round_trip(tmp_path, 
     if not hasattr(target, "automatic_color"):
         pytest.skip("This check needs Core scene color inheritance.")
     edge = next(mesh.edges())
-    target.edge_color[edge] = Color.green()
+    target.edgecolor[edge] = Color.green()
     viewer = Viewer(SceneDocument(scene))
     try:
         viewer.select_object(target.guid)
         window = viewer.window
-        edge_swatch = window.findChild(QToolButton, "object.edge_color")
-        auto = window.findChild(QToolButton, "object.edge_color.auto")
+        edge_swatch = window.findChild(QToolButton, "object.edgecolor")
+        auto = window.findChild(QToolButton, "object.edgecolor.auto")
         assert not auto.isEnabled()
         assert target.show_faces and target.show_edges and target.show_vertices
-        assert float(window.findChild(QLineEdit, "object.vertex_size").text()) == 5
-        assert float(window.findChild(QLineEdit, "object.edge_width").text()) == 2
+        assert float(window.findChild(QLineEdit, "object.vertexsize").text()) == 5
+        assert float(window.findChild(QLineEdit, "object.edgewidth").text()) == 2
 
         # Choosing the currently displayed color must still make it an override.
         monkeypatch.setattr(QColorDialog, "getColor", lambda initial, *_: initial)
         edge_swatch.click()
-        explicit = target.edge_color.default_override
+        explicit = target.edgecolor.default_override
         assert explicit is not None and auto.isEnabled()
-        assert viewer.editor.undo() and target.edge_color.default_override is None
-        assert viewer.editor.redo() and target.edge_color.default_override == explicit
+        assert viewer.editor.undo() and target.edgecolor.default_override is None
+        assert viewer.editor.redo() and target.edgecolor.default_override == explicit
 
         monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor("#0000ff"))
         window.findChild(QToolButton, "object.color").click()
-        assert target.edge_color.default == explicit
-        assert target.face_color.default == Color.blue()
-        assert target.vertex_color.default == Color(0.5, 0.5, 1)
+        assert target.edgecolor.default == explicit
+        assert target.facecolor.default == Color.blue()
+        assert target.vertexcolor.default == Color(0.5, 0.5, 1)
         auto.click()
-        assert target.edge_color.default == Color(0.25, 0.25, 1)
-        assert target.edge_color[edge] == Color.green()
-        assert viewer.editor.undo() and target.edge_color.default == explicit
-        assert viewer.editor.redo() and target.edge_color.default_override is None
+        assert target.edgecolor.default == Color(0.25, 0.25, 1)
+        assert target.edgecolor[edge] == Color.green()
+        assert viewer.editor.undo() and target.edgecolor.default == explicit
+        assert viewer.editor.redo() and target.edgecolor.default_override is None
 
         path = tmp_path / "automatic-colors.compasscene"
         viewer.save_document(path)
         viewer.open_document(path)
         restored = viewer.scene.object(target.guid)
-        assert restored.edge_color.default_override is None
-        assert restored.edge_color.default == Color(0.25, 0.25, 1)
-        assert restored.edge_color[edge] == Color.green()
+        assert restored.edgecolor.default_override is None
+        assert restored.edgecolor.default == Color(0.25, 0.25, 1)
+        assert restored.edgecolor[edge] == Color.green()
     finally:
         viewer.window.close()
 
@@ -3446,7 +3459,7 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
     old_colors = ColorDict(Color.red())
     old_colors[0] = Color.green()
     scene = Scene()
-    occurrence = scene.add(mesh, vertex_color=old_colors)
+    occurrence = scene.add(mesh, vertexcolor=old_colors)
     other = scene.add(mesh, name="Other occurrence")
     viewer = Viewer(SceneDocument(scene))
     action = _menu_action(viewer, "Scene", "Color Mesh by Vertex Data…")
@@ -3461,7 +3474,7 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         apply = next(button for button in dialog.findChild(QDialogButtonBox).buttons() if button.text() == "Apply")
         minimum.setText("invalid")
         apply.click()
-        assert not viewer.editor.history and not occurrence.use_vertex_colors
+        assert not viewer.editor.history and not occurrence.use_vertexcolors
         minimum.setText("0")
         maximum.setText("10")
         apply.click()
@@ -3475,13 +3488,13 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         sidebar_button = viewer.window.findChild(QPushButton, "object.meshColormap")
         assert not sidebar_button.isHidden()
         sidebar_button.click()
-        assert occurrence.use_vertex_colors and not other.use_vertex_colors
+        assert occurrence.use_vertexcolors and not other.use_vertexcolors
         plasma = ColorMap.from_mpl("plasma")
-        assert [occurrence.vertex_color[key] for key in range(4)] == [plasma(0.0), plasma(0.5), plasma(1.0), Color.red()]
+        assert [occurrence.vertexcolor[key] for key in range(4)] == [plasma(0.0), plasma(0.5), plasma(1.0), Color.red()]
         assert viewer.editor.undo()
-        assert not occurrence.use_vertex_colors and occurrence.vertex_color.__data__ == old_colors.__data__
+        assert not occurrence.use_vertexcolors and occurrence.vertexcolor.__data__ == old_colors.__data__
         assert viewer.editor.redo()
-        assert occurrence.use_vertex_colors
+        assert occurrence.use_vertexcolors
 
         calls = []
 
@@ -3496,15 +3509,15 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         with pytest.raises(ValueError, match="No vertices"):
             viewer.color_mesh_vertices(occurrence, "missing")
         assert len(viewer.editor.history) == 2
-        assert viewer.editor.undo() and occurrence.vertex_color[1] == plasma(0.5)
-        assert viewer.editor.redo() and occurrence.vertex_color[1] == Color.red()
+        assert viewer.editor.undo() and occurrence.vertexcolor[1] == plasma(0.5)
+        assert viewer.editor.redo() and occurrence.vertexcolor[1] == Color.red()
 
         path = tmp_path / "vertex-colors.compasscene"
         viewer.save_document(path)
         viewer.open_document(path)
         restored = viewer.scene.object(occurrence.guid)
-        assert isinstance(restored, MeshObject) and restored.use_vertex_colors
-        assert restored.vertex_color.__data__ == occurrence.vertex_color.__data__
+        assert isinstance(restored, MeshObject) and restored.use_vertexcolors
+        assert restored.vertexcolor.__data__ == occurrence.vertexcolor.__data__
         assert restored.mesh.vertex_attribute(1, "stress") == 5
     finally:
         viewer.window.close()
@@ -4070,7 +4083,7 @@ def test_native_render_modes_change_pixels_and_wireframe_pick_targets(applicatio
 
     mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
     scene = Scene()
-    target = scene.add(mesh, face_color=Color.red(), edge_color=Color.blue(), show_edges=False, show_vertices=False)
+    target = scene.add(mesh, facecolor=Color.red(), edgecolor=Color.blue(), show_edges=False, show_vertices=False)
     viewer = Viewer(SceneDocument(scene), config=ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, show_grid=False)))
     viewer.save_document(tmp_path / "modes.compasscene")
     window = viewer.window
@@ -4119,7 +4132,7 @@ def test_native_cutting_plane_menu_updates_preview_and_picking(application, tmp_
 
     scene = Scene()
     mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
-    target = scene.add(mesh, face_color=Color.blue(), show_edges=False, show_vertices=False)
+    target = scene.add(mesh, facecolor=Color.blue(), show_edges=False, show_vertices=False)
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
 
     class CutMenu:
@@ -4324,7 +4337,7 @@ def test_cutting_plane_menu_exports_the_selected_section_as_plane_aligned_svg(tm
 
 def test_section_svg_exports_line_styles_and_a_fill_with_a_hole(tmp_path):
     scene = Scene()
-    scene.add(Torus(1.0, 0.35), u_resolution=24, v_resolution=16)
+    scene.add(Torus(1.0, 0.35), uresolution=24, vresolution=16)
     viewer = Viewer(SceneDocument(scene))
     cut = CuttingPlane(Plane.worldXY(), CutMode.SECTION, "Ring", line_weight=6, line_color=(0, 0.5, 1), fill_color=(1, 1, 0))
     path = tmp_path / "ring.svg"
@@ -4482,10 +4495,10 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
 
     scene = Scene()
     quad = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
-    scene.add(quad, face_color=Color.red(), transformation=Translation.from_vector([0, 0, 0.25]))
-    line = scene.add(Line([-0.6, -0.4, 0], [0.6, -0.4, 0]), color=Color.green(), stroke_width=12)
-    scene.add(Point(0.4, 0.4, 0.5), color=Color.yellow(), point_size=14)
-    scene.add(quad, face_color=Color.blue(), transformation=Translation.from_vector([0, 0, -0.25]))
+    scene.add(quad, facecolor=Color.red(), transformation=Translation.from_vector([0, 0, 0.25]))
+    line = scene.add(Line([-0.6, -0.4, 0], [0.6, -0.4, 0]), color=Color.green(), linewidth=12)
+    scene.add(Point(0.4, 0.4, 0.5), color=Color.yellow(), pointsize=14)
+    scene.add(quad, facecolor=Color.blue(), transformation=Translation.from_vector([0, 0, -0.25]))
     config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, background=(0, 0, 0), show_grid=False))
     viewer = Viewer(SceneDocument(scene), config=config)
     window = viewer.window
@@ -4507,7 +4520,7 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
             return image.pixelColor(px, py).getRgb()
 
         np.testing.assert_allclose(sample((0, 0, 0)), (128, 0, 64, 255), atol=2)
-        np.testing.assert_allclose(sample((0, -0.4, 0)), (128, 64 * channel_color(line, "stroke_color").g, 32, 255), atol=2)
+        np.testing.assert_allclose(sample((0, -0.4, 0)), (128, 64 * channel_color(line, "linecolor").g, 32, 255), atol=2)
         np.testing.assert_allclose(sample((0.4, 0.4, 0.5)), (191, 128, 32, 255), atol=2)
 
         viewer.set_render_mode(RenderMode.FLAT)

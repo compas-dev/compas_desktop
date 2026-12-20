@@ -80,7 +80,7 @@ def prepare_box(target: "BoxObject | ShapeObject") -> ObjectPlacement:
     points = np.asarray(unique, dtype=np.float64)
     face_loops = (box.bottom, box.front, box.right, box.back, box.left, box.top)
     sides = tuple(tuple(keys[index] for index in face) for face in face_loops)
-    show_vertices = isinstance(target, BoxObject) and target.show_vertices and target.vertex_size > 0
+    show_vertices = isinstance(target, BoxObject) and target.show_vertices and target.vertexsize > 0
     color = target.color or Color.white()
 
     quads = ()
@@ -95,7 +95,7 @@ def prepare_box(target: "BoxObject | ShapeObject") -> ObjectPlacement:
 
     edge_keys = ()
     edge_surfaces = None
-    if (target.show_edges or target.show_fill) and target.edge_width > 0:
+    if (target.show_edges or target.show_fill) and target.edgewidth > 0:
         pairs = dict.fromkeys(tuple(sorted((a, b))) for side in sides for a, b in pairwise((*side, side[0])) if dist(unique[a], unique[b]) > TOL.absolute)
         edge_keys = tuple(key for pair in pairs for key in pair)
         if target.show_edges and quads:
@@ -103,11 +103,11 @@ def prepare_box(target: "BoxObject | ShapeObject") -> ObjectPlacement:
             for quad in quads:
                 incidence.add_face(quad, ((0, 1, 2), (0, 2, 3)))
             edge_surfaces = incidence.pack(unique.__getitem__)
-    edge_color = channel_color(target, "edge_color") if edge_keys else None
-    vertex_color = channel_color(target, "vertex_color") if show_vertices else None
+    edge_color = channel_color(target, "edgecolor") if edge_keys else None
+    vertex_color = channel_color(target, "vertexcolor") if show_vertices else None
     guid = target.guid
-    show_edges, show_fill, edge_width = target.show_edges, target.show_fill, target.edge_width
-    vertex_size = target.vertex_size if isinstance(target, BoxObject) else 0.0
+    show_edges, show_fill, edge_width = target.show_edges, target.show_fill, target.edgewidth
+    vertex_size = target.vertexsize if isinstance(target, BoxObject) else 0.0
 
     def place(transform: "Transformation") -> ObjectDrawing:
         """Place the enabled box channels at the supplied transformation.

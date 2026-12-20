@@ -58,9 +58,9 @@ scene.add(
     graph,
     name="Water network",
     color="88B8DD",
-    node_color=node_colors,
-    node_size=14,
-    edge_width=2,
+    nodecolor=node_colors,
+    nodesize=14,
+    edgewidth=2,
 )
 
 Viewer(

@@ -29,18 +29,18 @@ scene.add(
     name="Capped cylinder",
     transformation=Translation.from_vector([-3, 0, 0]),
     color="D78C5F",
-    edge_color="F2BA98",
-    edge_width=2,
+    edgecolor="F2BA98",
+    edgewidth=2,
 )
 scene.add(
     trimmed,
     name="Trimmed face with a hole",
     transformation=Translation.from_vector([3, 0, 0]),
     color="419E93",
-    edge_color="9ADFD6",
-    edge_width=3,
-    vertex_color="FFCC80",
-    vertex_size=9,
+    edgecolor="9ADFD6",
+    edgewidth=3,
+    vertexcolor="FFCC80",
+    vertexsize=9,
 )
 
 Viewer(SceneDocument(scene)).show()

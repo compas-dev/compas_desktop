@@ -47,14 +47,14 @@ def draw_graph(target: GraphObject) -> ObjectDrawing:
     anchors = None
     positions = target.node_xyz if nodes or edges else {}
     if edges:
-        colors = cast(ColorDict, target.edge_color)
+        colors = cast(ColorDict, target.edgecolor)
         rows = np.asarray([(*positions[key], *colors[edge].rgb) for edge in edges for key in edge], dtype=np.float32)
-        width = target.edge_width if target.edge_width > 0 else 1.0
+        width = target.edgewidth if target.edgewidth > 0 else 1.0
         components.append(ComponentDrawing(target.guid, Primitive.LINES, rows, width))
     if nodes:
-        colors = cast(ColorDict, target.node_color)
+        colors = cast(ColorDict, target.nodecolor)
         rows = np.asarray([(*positions[key], *colors[key].rgb) for key in nodes], dtype=np.float32)
-        size = target.node_size if target.node_size > 0 else 1.0
+        size = target.nodesize if target.nodesize > 0 else 1.0
         components.append(ComponentDrawing(target.guid, Primitive.POINTS, rows, size))
         eligible = []
         for index, key in enumerate(nodes):

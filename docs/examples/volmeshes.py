@@ -23,18 +23,18 @@ scene.add(
     grid,
     name="Full grid",
     color="4D9DAD",
-    edge_color=Color.from_hex("#A3D9DD"),
-    edge_width=2,
+    edgecolor=Color.from_hex("#A3D9DD"),
+    edgewidth=2,
 )
 scene.add(
     grid,
     name="Middle slice",
     transformation=Translation.from_vector([3.5, 0, 0]),
-    cell_keys=middle_cells,
-    edge_keys=middle_edges,
+    cellkeys=middle_cells,
+    edgekeys=middle_edges,
     color="DF935F",
-    edge_color=Color.from_hex("#F7CB93"),
-    edge_width=2,
+    edgecolor=Color.from_hex("#F7CB93"),
+    edgewidth=2,
 )
 
 config = ViewerConfig(
