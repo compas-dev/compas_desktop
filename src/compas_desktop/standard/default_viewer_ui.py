@@ -18,6 +18,7 @@ from .cut_plane_actions import register_cut_plane_actions
 from .data_actions import register_data_actions
 from .document_history import show_document_history
 from .file_actions import register_file_actions
+from .python_console import register_console
 from .scene_actions import register_scene_actions
 from .scene_actions import register_scene_creation_action
 from .scene_actions import register_scene_sidebar_actions
@@ -72,6 +73,7 @@ class DefaultViewerUI:
         settings_actions = register_viewport_settings_actions(registry)
         camera_actions = register_camera_actions(registry)
         sidebar_actions = register_sidebar_actions(registry)
+        console_panel, toggle_console = register_console(registry)
         selection_actions = register_selection_actions(registry)
         analysis_actions = register_analysis_actions(registry)
         annotations = register_annotation_actions(registry)
@@ -153,6 +155,7 @@ class DefaultViewerUI:
                             *appearance_actions,
                             None,
                             *sidebar_actions,
+                            toggle_console,
                         ),
                     ),
                     Menu("Select", selection_actions),
@@ -161,6 +164,8 @@ class DefaultViewerUI:
                 ),
                 toolbar=view_actions,
                 right_panel="viewer.scene",
+                bottom_panel=console_panel,
+                bottom_panel_visible=False,
             )
         )
 

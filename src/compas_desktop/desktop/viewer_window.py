@@ -98,6 +98,7 @@ class ViewerWindow(QMainWindow):
         self._viewport = viewport
         self._appearance: Appearance = appearance
         self._sidebars: dict[Sidebar, QDockWidget] = {}
+        self._panels: dict[str, QDockWidget] = {}
         self._toolbar: QToolBar | None = None
         self._action_icons: list[tuple[QAction, Traversable]] = []
         self.setCentralWidget(viewport)
@@ -179,8 +180,28 @@ class ViewerWindow(QMainWindow):
         if dock := self._sidebars.get(side):
             dock.setVisible(dock.isHidden())
 
+    def panel_dock(self, panel_id: str) -> QDockWidget | None:
+        """Find the dock that hosts a panel in the current layout.
+
+        Parameters
+        ----------
+        panel_id
+            The panel's registered identifier.
+
+        Returns
+        -------
+        QDockWidget | None
+            The dock if the layout mounts the panel.
+
+        Examples
+        --------
+        >>> dock = window.panel_dock("viewer.console")  # doctest: +SKIP
+
+        """
+        return self._panels.get(panel_id)
+
     def build_layout(self, viewer: "Viewer", registry: ExtensionRegistry, layout: WindowLayout) -> None:
-        """Mount registered contributions and let the stock tabs title their dock.
+        """Mount the menus, toolbar, and panels around the viewport.
 
         Parameters
         ----------
@@ -220,27 +241,35 @@ class ViewerWindow(QMainWindow):
             for key in layout.toolbar:
                 toolbar.addAction(actions[key])
             self._toolbar = toolbar
-        sidebars: tuple[tuple[Sidebar, str | None, Qt.DockWidgetArea], ...] = (
+        panel_placements: tuple[tuple[Sidebar | None, str | None, Qt.DockWidgetArea], ...] = (
             ("left", layout.left_panel, Qt.DockWidgetArea.LeftDockWidgetArea),
             ("right", layout.right_panel, Qt.DockWidgetArea.RightDockWidgetArea),
+            (None, layout.bottom_panel, Qt.DockWidgetArea.BottomDockWidgetArea),
         )
-        for side, panel_id, area in sidebars:
+        for side, panel_id, area in panel_placements:
             if panel_id is not None:
                 panel = registry.panels[panel_id]
                 dock = QDockWidget(panel.title, self)
                 dock.setObjectName(panel_id)
                 widget = panel.create(viewer)
-                if panel_id == "viewer.scene":
+                if panel_id in ("viewer.scene", "viewer.console"):
                     controls = QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetFloatable
                     dock.setFeatures(dock.features() & ~controls)
-                    if isinstance(widget, QTabWidget):
-                        title = QWidget(dock)
-                        title.setFixedHeight(0)
-                        dock.setTitleBarWidget(title)
+                if panel_id == "viewer.scene" and isinstance(widget, QTabWidget):
+                    title = QWidget(dock)
+                    title.setFixedHeight(0)
+                    dock.setTitleBarWidget(title)
                 dock.setWidget(widget)
                 dock.setAllowedAreas(area)
                 self.addDockWidget(area, dock)
-                self._sidebars[side] = dock
+                self._panels[panel_id] = dock
+                if side is None:
+                    self.setCorner(Qt.Corner.BottomLeftCorner, Qt.DockWidgetArea.LeftDockWidgetArea)
+                    self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
+                    self.resizeDocks([dock], [160], Qt.Orientation.Vertical)
+                    dock.setVisible(layout.bottom_panel_visible)
+                else:
+                    self._sidebars[side] = dock
 
         def update_actions() -> None:
             """Synchronize action availability and checkmarks with Viewer state.
@@ -273,6 +302,8 @@ class ViewerWindow(QMainWindow):
         self.render_mode_changed.connect(update_actions)
         self.cut_plane_changed.connect(update_actions)
         self._viewport.distance_measurement_changed.connect(update_actions)
+        for dock in self._panels.values():
+            dock.visibilityChanged.connect(update_actions)
         update_actions()
 
         self._apply_theme(QApplication.styleHints().colorScheme())
@@ -333,10 +364,10 @@ class ViewerWindow(QMainWindow):
 
         """
         theme = resolve_theme(self._appearance, scheme)
-        if self._sidebars:
+        if self._panels:
             self.setStyleSheet(dock_separator_style(theme))
-            for dock in self._sidebars.values():
-                dock.setStyleSheet(sidebar_style(theme))
+        for dock in self._sidebars.values():
+            dock.setStyleSheet(sidebar_style(theme))
         if self._toolbar is not None:
             self._toolbar.setStyleSheet(toolbar_style(theme))
         self.setPalette(window_palette(theme))

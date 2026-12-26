@@ -6,6 +6,7 @@ from .cut_plane_actions import register_cut_plane_actions
 from .data_actions import register_data_actions
 from .default_viewer_ui import DefaultViewerUI
 from .file_actions import register_file_actions
+from .python_console import register_console
 from .scene_actions import register_scene_actions
 from .scene_panel import scene_panel
 from .selection_actions import register_object_actions
@@ -19,6 +20,7 @@ __all__ = [
     "DefaultViewerUI",
     "register_annotation_actions",
     "register_camera_actions",
+    "register_console",
     "register_cut_plane_actions",
     "register_data_actions",
     "register_file_actions",

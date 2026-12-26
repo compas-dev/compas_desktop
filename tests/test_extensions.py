@@ -17,6 +17,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
     DefaultViewerUI().register(standard)
     layout = standard.resolve_layout()
     assert layout.right_panel == "viewer.scene"
+    assert layout.bottom_panel == "viewer.console" and not layout.bottom_panel_visible
     file_menu, edit_menu, data_menu, scene_menu, annotations_menu, view_menu, select_menu, analysis_menu, help_menu = layout.menus
     assert tuple(scene_menu.action_ids()) == (
         "viewer.new_scene",
@@ -56,6 +57,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
         "viewer.export_cut_plane",
     )
     assert view_menu.actions.count(None) == 6
+    assert "viewer.toggle_console" in view_menu.actions
     mode_start = view_menu.actions.index("viewer.render_wireframe")
     assert view_menu.actions[mode_start - 1 : mode_start + 5] == (
         None,

@@ -45,6 +45,7 @@ from PySide6.QtWidgets import QLineEdit
 from PySide6.QtWidgets import QListWidget
 from PySide6.QtWidgets import QMenuBar
 from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QPlainTextEdit
 from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSpinBox
@@ -3641,6 +3642,62 @@ def _menu_action(viewer, *path):
         parents.append(next(action for action in menu.actions() if action.text() == name))
         menu = parents[-1].menu()
     return next(action for action in menu.actions() if action.text() == path[-1])
+
+
+def test_python_console_toggles_below_viewport_and_keeps_sidebar_full_height(application):
+    """Keep the live Python session and the dock layout through hide and reopen."""
+    scene = Scene()
+    scene.add(Box(1))
+    viewer = Viewer(SceneDocument(scene))
+    window = viewer.window
+    viewport = window.centralWidget()
+    sidebar = window.findChild(QDockWidget, "viewer.scene")
+    console = window.findChild(QDockWidget, "viewer.console")
+    line = console.findChild(QLineEdit, "pythonConsole.input")
+    transcript = console.findChild(QPlainTextEdit, "pythonConsole.output")
+    toggle = _menu_action(viewer, "View", "Python Console")
+    was_modified = viewer.has_unsaved_changes
+
+    try:
+        window.resize(1050, 720)
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        assert console.isHidden() and not toggle.isChecked()
+        sidebar_bounds = sidebar.geometry()
+        viewport_bounds = viewport.geometry()
+        toggle.trigger()
+        application.processEvents()
+        assert toggle.isChecked() and line.isVisible()
+        assert window.dockWidgetArea(console) == Qt.DockWidgetArea.BottomDockWidgetArea
+        controls = QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+        assert not console.features() & controls
+        assert console.geometry().left() == viewport.geometry().left()
+        assert console.geometry().right() == viewport.geometry().right()
+        assert console.geometry().top() > viewport.geometry().bottom()
+        assert console.geometry().bottom() == sidebar_bounds.bottom()
+        assert sidebar.geometry() == sidebar_bounds
+        panel = console.widget()
+        assert transcript.pos() == panel.rect().topLeft()
+        assert transcript.width() == panel.width() and transcript.frameWidth() == 0
+        assert line.height() >= 36
+        assert line.geometry().top() == transcript.geometry().bottom() + 1
+        assert line.geometry().bottomRight() == panel.rect().bottomRight()
+
+        for command in ("count = len(viewer.scene.objects)", "for index in range(count):", "    print(index + 41)", ""):
+            line.setText(command)
+            QTest.keyClick(line, Qt.Key.Key_Return)
+        assert transcript.toPlainText().endswith("41")
+
+        toggle.trigger()
+        application.processEvents()
+        assert not toggle.isChecked() and viewport.geometry() == viewport_bounds
+        toggle.trigger()
+        line.setText("count + 1")
+        QTest.keyClick(line, Qt.Key.Key_Return)
+        assert transcript.toPlainText().endswith("2")
+        assert not viewer.editor.history and viewer.has_unsaved_changes == was_modified
+    finally:
+        window.close()
 
 
 def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(monkeypatch, tmp_path):

@@ -47,7 +47,7 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | --- | --- |
 | File | New Document, Open Document, Save Document, and Save Document As. New and Open prompt when the current document has unsaved changes. |
 | Edit | Undo, Redo, Document History, Delete Selected, and object visibility. |
-| View | Camera, saved views, rendering modes, Cutting Planes, framing, grid and axes, appearance, and sidebar controls. |
+| View | Camera, saved views, rendering modes, Cutting Planes, framing, grid and axes, appearance, sidebar controls, and Python Console. |
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
 | Data | Import, export, geometry creation, and placement of selected items. |
 | Scene | Scene export, object insertion, hierarchy commands, object settings, and transformation edits. |
@@ -56,6 +56,8 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | Help | Browse and run the current Viewer's commands with All Actions. |
 
 Choose **Help → All Actions…** to search the registered commands, including commands added by extensions. The overview shows where to find each action and any assigned shortcut. Actions that need a different selection or document state are marked **Unavailable**. Select a result and press **Enter** or choose **Run**. With the viewport focused, open the overview with **Ctrl+Shift+P** (**⌘⇧P** on macOS).
+
+Choose **View → Python Console** to open or close the console below the viewport. The sidebar keeps its full height. Enter `len(viewer.scene.objects)` to inspect the scene or `viewer.fit_scene()` to frame it. Commands run in the current Viewer process and the console keeps its variables and output when hidden.
 
 ## Views and display modes
 

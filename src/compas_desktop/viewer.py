@@ -1576,6 +1576,66 @@ class Viewer:
         """
         self._viewport.set_colors(colors)
 
+    def has_panel(self, panel_id: str) -> bool:
+        """Check whether the current layout mounts a registered panel.
+
+        Parameters
+        ----------
+        panel_id
+            The panel's registered identifier.
+
+        Returns
+        -------
+        bool
+            Whether the panel is mounted in this Viewer.
+
+        Examples
+        --------
+        >>> viewer.has_panel("viewer.console")  # doctest: +SKIP
+
+        """
+        return self._window.panel_dock(panel_id) is not None
+
+    def is_panel_visible(self, panel_id: str) -> bool:
+        """Check whether a mounted panel is set to be visible.
+
+        Parameters
+        ----------
+        panel_id
+            The panel's registered identifier.
+
+        Returns
+        -------
+        bool
+            Whether the panel is open in the layout.
+
+        Examples
+        --------
+        >>> viewer.is_panel_visible("viewer.console")  # doctest: +SKIP
+
+        """
+        dock = self._window.panel_dock(panel_id)
+        return dock is not None and not dock.isHidden()
+
+    def toggle_panel(self, panel_id: str) -> None:
+        """Show or hide a mounted panel by its registered identifier.
+
+        Parameters
+        ----------
+        panel_id
+            The panel's registered identifier.
+
+        Examples
+        --------
+        >>> viewer.toggle_panel("viewer.console")  # doctest: +SKIP
+
+        """
+        if dock := self._window.panel_dock(panel_id):
+            show = dock.isHidden()
+            dock.setVisible(show)
+            if show and (widget := dock.widget()) is not None:
+                widget.setFocus()
+
     def has_sidebar(self, side: Sidebar) -> bool:
         """Whether the extension layout places a sidebar on this side.
 
