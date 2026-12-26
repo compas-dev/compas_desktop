@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial import KDTree
 
 from compas.linalg import transform_points
 
@@ -39,6 +40,59 @@ class EdgeSurfaces:
 
     points: "FloatingArray"
     offsets: tuple[int, ...]
+
+    @classmethod
+    def from_triangles(cls, segments: NDArray[np.float32], triangles: NDArray[np.float32]) -> "EdgeSurfaces | None":
+        """Recover the incident triangles of strokes drawn without shared vertex indices.
+
+        Match both endpoints to a rendered triangle edge. Allow roundoff from
+        independent samples of the same position, including at a seam or pole.
+
+        Parameters
+        ----------
+        segments
+            World-space stroke endpoint pairs in draw order.
+        triangles
+            World-space corners of the owning occurrence's filled triangles.
+
+        Returns
+        -------
+        EdgeSurfaces | None
+            Packed opposite corners for matching segments, if any.
+
+        Examples
+        --------
+        >>> face = np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], dtype=np.float32)
+        >>> supports = EdgeSurfaces.from_triangles(face[:, :2], face)
+        >>> supports is not None and supports.points.tolist() == [[0.0, 1.0, 0.0]]
+        True
+
+        """
+        if not len(segments) or not len(triangles):
+            return None
+
+        vertices, endpoint_keys = np.unique(segments.reshape(-1, 3), axis=0, return_inverse=True)
+        # Match double-precision sampling roundoff without welding nearby features.
+        tolerance = 32 * np.finfo(np.float64).eps * float(np.abs(vertices).max())
+        _, matches = KDTree(vertices).query(triangles, distance_upper_bound=tolerance)
+        triangle_keys = np.asarray(matches)
+        possible = np.flatnonzero(np.count_nonzero(triangle_keys < len(vertices), axis=1) >= 2)
+
+        edges = [(min(a, b), max(a, b)) for a, b in endpoint_keys.reshape(-1, 2).tolist()]
+        opposite: dict[tuple[int, int], list[NDArray[np.float32]]] = {edge: [] for edge in edges if edge[0] != edge[1]}
+        for index in possible:
+            keys = triangle_keys[index].tolist()
+            for a, b, c in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+                edge = min(keys[a], keys[b]), max(keys[a], keys[b])
+                if edge in opposite:
+                    opposite[edge].append(triangles[index, c])
+
+        offsets = [0]
+        points = []
+        for edge in edges:
+            points.extend(opposite.get(edge, ()))
+            offsets.append(len(points))
+        return cls(np.asarray(points, dtype=np.float32), tuple(offsets)) if points else None
 
     def transformed(self, transform: "Transformation") -> "EdgeSurfaces":
         """Transform the support positions with the owning occurrence.
@@ -146,8 +200,9 @@ class EdgeIncidence:
         """
         if not self._edges:
             return
-        boundary = {(min(u, v), max(u, v)) for u, v in pairwise([*keys, keys[0]])}
-        drawn = boundary.intersection(self._opposite)
+        # Probe the requested-edge lookup using only the current face's boundary.
+        boundary = ((min(u, v), max(u, v)) for u, v in pairwise([*keys, keys[0]]))
+        drawn = {edge for edge in boundary if edge in self._opposite}
         if not drawn:
             return
         for a, b, c in triangles:

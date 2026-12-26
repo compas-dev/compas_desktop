@@ -234,7 +234,7 @@ wheels = [
 [[package]]
 name = "compas"
 version = "3.0.0"
-source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#9dd9edb28a7e22bde489abf35953ec3230b6f98b" }
+source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#b1a8e86cd23ab3cc96f4976e164fe39c0c4a3961" }
 dependencies = [
     { name = "mapbox-earcut" },
     { name = "networkx" },

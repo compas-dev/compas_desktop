@@ -1024,6 +1024,62 @@ def test_native_mesh_strokes_keep_their_width_and_respect_foreground_faces(appli
         window.close()
 
 
+@pytest.mark.parametrize("samples", [0, 4])
+@pytest.mark.parametrize("kind", ["polygon", "surface", "isocurves", "brep"])
+def test_native_geometry_linework_keeps_both_halves_of_the_stroke(application, kind, samples):
+    """Keep the full width of linework on a face that slopes toward the camera."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and OpenGL.")
+
+    scene = Scene()
+    frame = Frame([0, 0, 0], [1, 0, 0], [0, 1, 1])
+    corners = [[0, 0, 0], [1, 0, 0], [1, 1, 1], [0, 1, 1]]
+    if kind == "brep":
+        block = Box(1, 1, 0.1, frame=frame)
+        target = scene.add(block.to_brep(), color=Color.blue(), edgecolor=Color.red(), edgewidth=10, show_edges=True)
+    elif kind in {"surface", "isocurves"}:
+        target = scene.add(
+            PlanarSurface(frame=frame),
+            color=Color.blue(),
+            boundarycolor=Color.red(),
+            boundarywidth=10,
+            show_boundary=kind == "surface",
+            isocurvecolor=Color.red(),
+            isocurvewidth=10,
+            show_isocurves=kind == "isocurves",
+            uresolution=4,
+            vresolution=4,
+        )
+    else:
+        target = scene.add(Polygon(corners), color=Color.blue(), boundarycolor=Color.red(), boundarywidth=10, show_boundary=True)
+
+    config = ViewerConfig(viewport=ViewportConfig(samples=samples, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    viewport = viewer._viewport
+    try:
+        viewer.window.show()
+        assert QTest.qWaitForWindowExposed(viewer.window, 4000)
+        batch = next(batch for batch in viewport._drawing.components if batch.guid == target.guid)
+        segments = batch.rows[:, :3].reshape(-1, 2, 3)
+        horizontal = segments[np.isclose(segments[:, 0, 1], segments[:, 1, 1])]
+        center = horizontal.mean(axis=1)[np.argmin(horizontal[:, 0, 1])]
+        image = viewport.grabFramebuffer()
+        clip = viewport._camera.matrix(viewport.width(), viewport.height()) @ [*center, 1]
+        x, y = clip[:2] / clip[3]
+        px = round((1 + x) * image.width() / 2)
+        py = (1 - y) * image.height() / 2
+        ratio = viewport.devicePixelRatioF()
+        for side in (-1, 1):
+            assert image.pixelColor(px, round(py + side * 3 * ratio)).getRgb()[:3] == Color.red().rgb255
+
+        scene.add(Box(0.1, 0.1, 0.01), transformation=Translation.from_vector(center + [0, 0, 0.02]), color=Color.green(), show_edges=False)
+        viewer.refresh_scene()
+        image = viewport.grabFramebuffer()
+        assert image.pixelColor(px, round(py)).getRgb()[:3] == Color.green().rgb255
+    finally:
+        viewer.window.close()
+
+
 def test_native_opaque_strokes_batch_across_owners_and_tint_only_the_selection(application):
     """Coalesce compatible strokes and retain each occurrence's appearance and picking."""
     if application.platformName() not in {"cocoa", "windows", "xcb"}:

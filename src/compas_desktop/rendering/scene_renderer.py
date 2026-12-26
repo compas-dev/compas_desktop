@@ -29,10 +29,12 @@ from ..plugins import _scene_draw
 from ..plugins import _stock_draw_handlers
 from .box_renderer import draw_box
 from .box_renderer import prepare_box
+from .edge_surfaces import EdgeSurfaces
 from .mesh_renderer import MeshRenderer
 from .plane_cut import cut_object_drawing
 from .scene_drawing import ObjectDrawing
 from .scene_drawing import ObjectPlacement
+from .scene_drawing import Primitive
 from .scene_drawing import SceneDrawing
 
 if TYPE_CHECKING:
@@ -318,6 +320,9 @@ class SceneRenderer:
     def draw_object(self, obj: SceneObject) -> ObjectDrawing:
         """Prepare and validate the drawing for one scene occurrence.
 
+        Derive incident triangle support for strokes whose handler supplies
+        only coordinates. This also applies to drawing handlers from extensions.
+
         Parameters
         ----------
         obj
@@ -352,6 +357,15 @@ class SceneRenderer:
                 raise TypeError(f"Renderer for {obj.name!r} must return float32 normals.")
             if drawing.normals.shape != (len(rows), 3):
                 raise ValueError(f"Renderer for {obj.name!r} must return one XYZ normal per face row.")
+        if len(rows):
+            triangles = rows[:, :3].reshape(-1, 3, 3)
+            components = list(drawing.components)
+            for index, batch in enumerate(components):
+                if batch.primitive is Primitive.LINES and batch.edge_surfaces is None:
+                    segments = batch.rows[:, :3].reshape(-1, 2, 3)
+                    if (supports := EdgeSurfaces.from_triangles(segments, triangles)) is not None:
+                        components[index] = replace(batch, edge_surfaces=supports)
+            drawing = replace(drawing, components=tuple(components))
         return drawing
 
     @staticmethod
