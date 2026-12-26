@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from ..config import WindowConfig
     from ..viewer import Viewer
+    from .pygfx_viewport import PyGfxViewport
     from .viewport import Viewport
 
 
@@ -74,7 +75,7 @@ class ViewerWindow(QMainWindow):
     render_mode_changed = Signal()
     cut_plane_changed = Signal()
 
-    def __init__(self, viewport: "Viewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
+    def __init__(self, viewport: "Viewport | PyGfxViewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
         """Host the viewport and allow Escape to clear measurements across the window.
 
         Parameters

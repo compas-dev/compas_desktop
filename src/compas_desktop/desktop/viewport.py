@@ -1,4 +1,4 @@
-"""Host the OpenGL renderer and translate Qt input to navigation and picking."""
+"""Share Qt viewport interaction and host the OpenGL renderer."""
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtGui import QResizeEvent
     from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QWidget as _WidgetBase
 
     from compas.scene import ComponentAnchor
     from compas.scene import Scene
@@ -55,6 +56,9 @@ if TYPE_CHECKING:
     from ..interaction import CameraSettings
     from ..rendering.snap_query import SnapQuery
     from ..rendering.snap_query import WorldPoint
+else:
+    # Each concrete viewport supplies the one Qt widget base at runtime.
+    _WidgetBase = object
 
 
 _KEY_VIEWS = {ord(key): view for view, key in VIEW_SHORTCUTS.items()}
@@ -90,31 +94,15 @@ def surface_format(samples: int = 4) -> QSurfaceFormat:
     return fmt
 
 
-class Viewport(QOpenGLWidget):
-    """Draw mesh data and handle viewport navigation independently of the window layout.
-
-    The method examples use the `viewport` and `drawing` created below. Show
-    the viewport before trying the Qt event examples.
-
-    Parameters
-    ----------
-    drawing
-        The prepared scene drawing.
-    config
-        The configuration supplied at construction.
+class _ViewportInteraction(_WidgetBase):
+    """Share the camera, picking, and overlays across Qt rendering surfaces.
 
     Examples
     --------
-    >>> from PySide6.QtWidgets import QApplication
-    >>> import numpy as np
-    >>> from compas_desktop import ViewportConfig
-    >>> app = QApplication.instance()
-    >>> if app is None:
-    ...     QSurfaceFormat.setDefaultFormat(surface_format())
-    ...     app = QApplication([])
-    >>> drawing = SceneDrawing(np.empty((0, 6), dtype=np.float32), {})
-    >>> viewport = Viewport(drawing, ViewportConfig())
-    >>> viewport.set_view(View.TOP)
+    A concrete viewport supplies the widget and the frame renderer.
+
+    >>> issubclass(Viewport, _ViewportInteraction)
+    True
 
     """
 
@@ -142,7 +130,6 @@ class Viewport(QOpenGLWidget):
 
         """
         super().__init__()
-        self.setFormat(surface_format(config.samples))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._camera = Camera(config.initial_view, config.field_of_view)
         self._render_mode = config.initial_render_mode
@@ -174,7 +161,6 @@ class Viewport(QOpenGLWidget):
         self._grid = GridSettings(config.show_grid, config.grid_spacing, config.grid_steps)
         self._guides = self._grid_vertices()
         self._selected: frozenset[UUID] = frozenset()
-        self._renderer: OpenGLRenderer | None = None
         self._upload_pending = True
         self._placement_updates: set[UUID] = set()
         self._last_position: QPointF | None = None
@@ -524,7 +510,7 @@ class Viewport(QOpenGLWidget):
 
         """
         self._render_mode = mode
-        self.update()
+        self._request_frame()
 
     def set_field_of_view(self, degrees: float) -> None:
         """Set the perspective field of view and repaint.
@@ -618,7 +604,7 @@ class Viewport(QOpenGLWidget):
         selected = frozenset(guids)
         if selected != self._selected:
             self._selected = selected
-            self.update()
+            self._request_frame()
 
     def toggle_grid(self) -> None:
         """Show or hide the world grid and axes.
@@ -649,18 +635,6 @@ class Viewport(QOpenGLWidget):
             self._update_clip_bounds()
             self._upload_pending = True
             self._camera_changed()
-
-    def initializeGL(self) -> None:
-        """Create GPU resources for the current Qt OpenGL context.
-
-        Examples
-        --------
-        Qt initializes OpenGL once a surface is available.
-
-        >>> viewport.show()  # doctest: +SKIP
-
-        """
-        self.context().aboutToBeDestroyed.connect(self.release_renderer)
 
     def resizeEvent(self, event: "QResizeEvent") -> None:
         """Align the viewport overlays after a resize.
@@ -703,71 +677,6 @@ class Viewport(QOpenGLWidget):
         if self._distance_end is None:
             self._distance_overlay.hide()
         super().leaveEvent(event)
-
-    def paintGL(self) -> None:
-        """Upload pending geometry and its marker topology, then draw the frame.
-
-        Examples
-        --------
-        Qt schedules the OpenGL repaint.
-
-        >>> viewport.update()  # doctest: +SKIP
-
-        """
-        size = self.width(), self.height()
-        matrix = self._camera.matrix(*size)
-        opacity = 0.5 if self._render_mode is RenderMode.GHOSTED else 1.0
-        arrowheads = self._drawing.arrowheads(matrix, size)
-        if self._renderer is None:
-            self._renderer = OpenGLRenderer()
-            self._upload_pending = True
-        renderer = self._renderer
-        if self._upload_pending:
-            renderer.upload(
-                self._drawing.vertices,
-                self._guides,
-                self._drawing.components,
-                ranges=self._drawing.ranges,
-                normals=self._drawing.normals,
-                face_vertex_keys=self._drawing.face_vertex_keys,
-                splats=self._drawing.splats,
-            )
-            self._upload_pending = False
-            self._placement_updates.clear()
-        elif self._placement_updates:
-            renderer.update_placements(self._drawing, self._placement_updates)
-            self._placement_updates.clear()
-        ratio = self.devicePixelRatioF()
-        width, height = size
-        spans = tuple(span for guid, span in self._drawing.ranges.items() if guid in self._selected)
-        renderer.draw(
-            matrix,
-            round(width * ratio),
-            round(height * ratio),
-            self._theme.background,
-            highlight=(spans, self._theme.selection) if self._selected else None,
-            selected=self._selected,
-            pixel_ratio=ratio,
-            lit=self._render_mode is RenderMode.LIT,
-            opacity=opacity,
-            arrowheads=arrowheads,
-        )
-
-    def release_renderer(self) -> None:
-        """Dispose of GPU resources before the Qt surface goes away.
-
-        Examples
-        --------
-        >>> viewport.release_renderer()  # doctest: +SKIP
-
-        """
-        if self._renderer is not None:
-            self.makeCurrent()
-            try:
-                self._renderer.close()
-            finally:
-                self._renderer = None
-                self.doneCurrent()
 
     def mousePressEvent(self, event: "QMouseEvent") -> None:
         """Start a selection or camera gesture according to the pressed button.
@@ -1152,6 +1061,16 @@ class Viewport(QOpenGLWidget):
         distance = dist(self._distance_start, self._distance_end)
         self._distance_overlay.show_measurement(QPointF(*start), QPointF(*end), True, self._theme, label=f"{distance:.8g} scene units")
 
+    def _request_frame(self) -> None:
+        """Schedule a repaint after the drawing, camera, or appearance changes.
+
+        Examples
+        --------
+        >>> viewport.set_selected((occurrence.guid,))  # doctest: +SKIP
+
+        """
+        self.update()
+
     def _camera_changed(self) -> None:
         """Reproject annotations and measurement feedback for the current camera.
 
@@ -1168,7 +1087,7 @@ class Viewport(QOpenGLWidget):
             if self._last_position is None:
                 self._distance_timer.start(45)
         self._annotation_overlay.update()
-        self.update()
+        self._request_frame()
 
     def cancel_distance_measurement(self) -> None:
         """Turn off distance measurement and clear its endpoints and overlay.
@@ -1265,3 +1184,128 @@ class Viewport(QOpenGLWidget):
             self._camera.set_clip_bounds(positions, annotations)
         else:
             self._camera.set_clip_bounds(positions, annotations, self._guides[:, :3])
+
+
+class Viewport(_ViewportInteraction, QOpenGLWidget):
+    """Draw the scene using OpenGL in a Qt viewport.
+
+    The method examples use the `viewport` and `drawing` created below. Show
+    the viewport before trying the Qt event examples.
+
+    Parameters
+    ----------
+    drawing
+        The prepared scene drawing.
+    config
+        The configuration supplied at construction.
+
+    Examples
+    --------
+    >>> from PySide6.QtWidgets import QApplication
+    >>> import numpy as np
+    >>> from compas_desktop import ViewportConfig
+    >>> app = QApplication.instance()
+    >>> if app is None:
+    ...     QSurfaceFormat.setDefaultFormat(surface_format())
+    ...     app = QApplication([])
+    >>> drawing = SceneDrawing(np.empty((0, 6), dtype=np.float32), {})
+    >>> viewport = Viewport(drawing, ViewportConfig())
+    >>> viewport.set_view(View.TOP)
+
+    """
+
+    def __init__(self, drawing: SceneDrawing, config: "ViewportConfig") -> None:
+        """Set up the OpenGL viewport and request its surface format.
+
+        Parameters
+        ----------
+        drawing
+            The prepared scene drawing.
+        config
+            The viewport startup settings.
+
+        Examples
+        --------
+        >>> viewport = Viewport(drawing, ViewportConfig(samples=4))  # doctest: +SKIP
+
+        """
+        super().__init__(drawing, config)
+        self.setFormat(surface_format(config.samples))
+        self._renderer: OpenGLRenderer | None = None
+
+    def initializeGL(self) -> None:
+        """Create GPU resources for the current Qt OpenGL context.
+
+        Examples
+        --------
+        Qt initializes OpenGL once a surface is available.
+
+        >>> viewport.show()  # doctest: +SKIP
+
+        """
+        self.context().aboutToBeDestroyed.connect(self.release_renderer)
+
+    def paintGL(self) -> None:
+        """Upload pending geometry and its marker topology, then draw the frame.
+
+        Examples
+        --------
+        Qt schedules the OpenGL repaint.
+
+        >>> viewport.update()  # doctest: +SKIP
+
+        """
+        size = self.width(), self.height()
+        matrix = self._camera.matrix(*size)
+        opacity = 0.5 if self._render_mode is RenderMode.GHOSTED else 1.0
+        arrowheads = self._drawing.arrowheads(matrix, size)
+        if self._renderer is None:
+            self._renderer = OpenGLRenderer()
+            self._upload_pending = True
+        renderer = self._renderer
+        if self._upload_pending:
+            renderer.upload(
+                self._drawing.vertices,
+                self._guides,
+                self._drawing.components,
+                ranges=self._drawing.ranges,
+                normals=self._drawing.normals,
+                face_vertex_keys=self._drawing.face_vertex_keys,
+                splats=self._drawing.splats,
+            )
+            self._upload_pending = False
+            self._placement_updates.clear()
+        elif self._placement_updates:
+            renderer.update_placements(self._drawing, self._placement_updates)
+            self._placement_updates.clear()
+        ratio = self.devicePixelRatioF()
+        width, height = size
+        spans = tuple(span for guid, span in self._drawing.ranges.items() if guid in self._selected)
+        renderer.draw(
+            matrix,
+            round(width * ratio),
+            round(height * ratio),
+            self._theme.background,
+            highlight=(spans, self._theme.selection) if self._selected else None,
+            selected=self._selected,
+            pixel_ratio=ratio,
+            lit=self._render_mode is RenderMode.LIT,
+            opacity=opacity,
+            arrowheads=arrowheads,
+        )
+
+    def release_renderer(self) -> None:
+        """Dispose of GPU resources before the Qt surface goes away.
+
+        Examples
+        --------
+        >>> viewport.release_renderer()  # doctest: +SKIP
+
+        """
+        if self._renderer is not None:
+            self.makeCurrent()
+            try:
+                self._renderer.close()
+            finally:
+                self._renderer = None
+                self.doneCurrent()

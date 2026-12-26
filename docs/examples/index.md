@@ -13,6 +13,8 @@ Work through the six lessons in order. Each script runs on its own from the View
 
 See [Customisation](../customisation/index.md) for application layouts, actions, sidebar panels, and themes.
 
+See [PyGfx Trial Viewport](pygfx-viewport.md) to try the optional wgpu renderer in the stock window.
+
 ## Geometry examples
 
 | Example | What to explore |

@@ -5,6 +5,7 @@ from dataclasses import field
 from enum import StrEnum
 from math import isfinite
 from typing import TYPE_CHECKING
+from typing import Literal
 from uuid import UUID
 from uuid import uuid4
 
@@ -191,7 +192,7 @@ class ViewportConfig:
     show_grid
         Whether the viewport initially shows the world grid and axes.
     samples
-        The requested number of multisample antialiasing samples.
+        The requested number of OpenGL multisample antialiasing samples.
     grid_spacing
         XY grid spacing in scene units.
     grid_steps
@@ -200,6 +201,8 @@ class ViewportConfig:
         The vertical perspective field of view in degrees for a landscape viewport.
     initial_render_mode
         The rendering mode selected when the viewport opens.
+    backend
+        The rendering backend. `"pygfx"` enables the optional PyGfx trial.
 
     Examples
     --------
@@ -218,6 +221,7 @@ class ViewportConfig:
     grid_steps: int = 10
     field_of_view: float = 40.0
     initial_render_mode: RenderMode = RenderMode.LIT
+    backend: Literal["opengl", "pygfx"] = "opengl"
 
 
 @dataclass(frozen=True, slots=True)

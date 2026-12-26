@@ -122,6 +122,7 @@ nav:
       - Working with Annotations: examples/working-with-annotations.md
       - Documents: examples/documents.md
       - Exports: examples/exports.md
+      - PyGfx Trial Viewport: examples/pygfx-viewport.md
       - Geometry Examples:
           - Mixed Geometry: examples/mixed-geometry.md
           - Analytic Solids: examples/analytic-solids.md

@@ -889,6 +889,84 @@ def test_gaussian_import_place_and_reopen(monkeypatch, tmp_path, suffix):
         viewer.window.close()
 
 
+def test_native_pygfx_viewport_paints_and_picks_the_same_geometry(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and a WebGPU adapter.")
+    pytest.importorskip("pygfx")
+
+    scene = Scene()
+    color = Color.from_hex("#5C92C9")
+    box = scene.add(Box(1.0), color=color)
+    config = ViewerConfig(viewport=ViewportConfig(backend="pygfx", initial_render_mode=RenderMode.FLAT, initial_view=View.TOP, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    viewport = window.centralWidget()
+    try:
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        assert window.findChild(QOpenGLWidget) is None
+
+        def center_rgb():
+            viewport._canvas.force_draw()
+            image = viewport.grab().toImage()
+            return image.pixelColor(image.width() // 2, image.height() // 2).getRgb()[:3]
+
+        assert np.allclose(center_rgb(), color.rgb255, atol=3)
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=viewport.rect().center())
+        assert viewer.selected_object_guids == (box.guid,)
+        assert center_rgb() != color.rgb255
+
+        window.close()
+        assert viewport._renderer is None
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        viewer.select_objects(())
+        assert np.allclose(center_rgb(), color.rgb255, atol=3)
+    finally:
+        window.close()
+
+
+def test_native_pygfx_resize_keeps_the_pending_frame_in_camera_proportion(application):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop and a WebGPU adapter.")
+    pytest.importorskip("pygfx")
+
+    scene = Scene()
+    color = Color.from_hex("#5C92C9")
+    scene.add(Box(1.0), color=color, show_edges=False)
+    config = ViewerConfig(viewport=ViewportConfig(backend="pygfx", initial_render_mode=RenderMode.FLAT, initial_view=View.TOP, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    canvas = window.centralWidget()._canvas
+
+    def footprint(image):
+        pixels = _pixels(image).reshape(image.height(), image.width(), 4)
+        coordinates = np.argwhere(np.all(pixels[:, :, :3] == color.rgb255, axis=2))
+        return np.ptp(coordinates, axis=0) + 1
+
+    try:
+        window.resize(980, 630)
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        canvas.force_draw()
+        before = canvas.grab().toImage()
+        previous_frame = canvas._last_image
+        initial_footprint = footprint(before)
+
+        window.resize(1230, 630)
+        pending = canvas.grab().toImage()
+        assert canvas._last_image is previous_frame
+        assert pending.width() > before.width() and pending.height() == before.height()
+        scale = min(pending.width(), pending.height()) / min(before.width(), before.height())
+        np.testing.assert_allclose(footprint(pending), initial_footprint * scale, atol=2)
+
+        canvas.force_draw()
+        current = canvas.grab().toImage()
+        np.testing.assert_allclose(footprint(current), footprint(pending), atol=2)
+    finally:
+        window.close()
+
+
 @pytest.mark.parametrize("samples", [0, 4])
 def test_native_gaussian_splats_blend_and_pick(application, samples):
     if application.platformName() not in {"cocoa", "windows", "xcb"}:

@@ -163,7 +163,15 @@ class Viewer:
         if not isinstance(app, QApplication):
             raise TypeError("Viewer needs a Qt GUI application.")
         self._app = app
-        self._viewport = Viewport(self._presenter.drawing, self.config.viewport)
+        match self.config.viewport.backend:
+            case "opengl":
+                self._viewport = Viewport(self._presenter.drawing, self.config.viewport)
+            case "pygfx":
+                from .desktop.pygfx_viewport import PyGfxViewport
+
+                self._viewport = PyGfxViewport(self._presenter.drawing, self.config.viewport)
+            case _:
+                raise ValueError(f"Unknown viewport backend {self.config.viewport.backend!r}.")
         self._viewport.set_annotations(self.scene)
         if self.scene.annotations:
             self._viewport.fit_scene()
@@ -811,6 +819,8 @@ class Viewer:
             return
 
         from .desktop.drawing_image import render_drawing_image
+        from .desktop.viewport import Viewport
+        from .desktop.viewport import surface_format
 
         width, height = size
         if width <= 0 or height <= 0:
@@ -823,7 +833,7 @@ class Viewer:
             drawing,
             matrix,
             size,
-            surface_format=self._viewport.format(),
+            surface_format=self._viewport.format() if isinstance(self._viewport, Viewport) else surface_format(self.config.viewport.samples),
             mode=self.render_mode,
             background=self._viewport.colors.apply(self.viewport_base_theme).background,
         )
