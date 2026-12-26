@@ -20,7 +20,7 @@ The [native rerun at `8d456ea`](baselines/macos-m1-max-8d456ea.json) used Core `
 | 5,000 shared boxes with edges | 5001 → 2 | 367.07 → 1.21 | 4154 → 115 | 703 → 721 |
 | 5,000 unique boxes with edges | 5001 → 2 | 371.99 → 1.27 | 4409 → 123 | 719 → 719 |
 
-A move uploaded 864 bytes for a faces-only box, 1824 bytes for an edged box, or 36 MB for the single large mesh. Placement edits on the large mesh still update all its vertex and normal rows.
+A move uploaded 864 bytes for a faces-only box, 1824 bytes for an edged box, or 36 MB for the single large mesh. The mesh's face buffer packs position and color. Its shader derives normals from the positions.
 
 In the shared edged workload, the rectangle query took 505 ms at p95 within a 721 ms p95 release. A separate profile of one release found 10,000 calls to the exact window matcher. Object Settings, including transformation summaries, and updates to the Scene tree accounted for almost all of the time after the query. Edged click picking also took about 400 ms in the geometry query at p95.
 
@@ -77,3 +77,61 @@ The native comparison against `621dadd` used Core `677a3958`, an 829 × 773 fram
 | 500,000 triangles | 1 | 212 → 215 | 231 → 233 |
 
 The next milestone is to compare indexed geometry and instancing on the dense mesh and on the shared and unique box scenes using cold-load time, peak memory, and placement upload size.
+
+## Indexed faces and GPU placement
+
+The dense-mesh prototype uses the existing Viewer and CPU scene drawing with three GPU buffer layouts. The stock layout uploads triangle corners. The indexed layouts share a vertex only when its packed position, color, and any supplied normal agree. The local indexed layout keeps those vertices resident and folds each translation into the GPU's draw matrix. The prototype covers opaque faces on a single mesh with translation edits.
+
+```sh
+uv run python benchmarks/viewport.py mesh-faces --trials 12 --edits 5
+uv run python -m benchmarks.indexed_faces world --trials 12 --edits 5
+uv run python -m benchmarks.indexed_faces local --trials 12 --edits 5
+```
+
+Each layout ran in three fresh native processes on Desktop `26d767e` with Core `115be2c`, a 1658 × 1546 framebuffer, and 4× multisampling. The table shows medians across the three reports. Edit and frame times use each report's p50.
+
+| Metric for 500,000 triangles | Expanded | Indexed world | Indexed with GPU placement |
+| --- | ---: | ---: | ---: |
+| CPU drawing preparation (ms) | 2521 | 2538 | 2517 |
+| Initial upload pass (ms) | 8 | 532 | 532 |
+| Window show to first framebuffer (ms) | 175 | 704 | 703 |
+| Initial geometry upload (MB) | 36.0 | 12.0 | 12.0 |
+| Geometry uploaded per move (MB) | 36.0 | 6.0 | 0 |
+| Placement edit (ms) | 84.2 | 86.5 | 85.5 |
+| CPU submission of the frame after a move (ms) | 1.71 | 3.20 | 0.30 |
+| Peak process memory (MiB) | 1396 | 1352 | 1367 |
+
+The indexed layouts use 251001 packed vertices and 1500000 indices. Indexing the already expanded corner rows adds about half a second before the first frame, so the next indexing experiment should build the indices from source topology during geometry preparation. The GPU transform eliminates per-move geometry uploads. The CPU still updates the world-space drawing for interaction. Native comparison of a small grid produced identical shaded and selected framebuffers before and after a move, and both indexed variants picked and snapped to the moved mesh.
+
+A separate eight-edit profile of GPU placement measured 44.6 ms median to rebuild the CPU drawing and 38.5 ms to recompute camera clipping bounds, within an 84.0 ms median placement edit. A follow-up can reuse CPU geometry in mesh coordinates for picking and snapping, and update the world bounds from the cached local box. Cutting planes can be transformed into mesh coordinates when the cut needs updating.
+
+## Cached camera clipping bounds
+
+The benchmark caches the moved occurrence's local bounds and the rest of the scene's world bounds. Each translation shifts the cached box and merges it with the fixed bounds. The camera still includes annotations and guides in its depth calculation. This experiment covers a fixed scene with one translated occurrence and uses the stock OpenGL renderer.
+
+```sh
+uv run python benchmarks/viewport.py mesh-faces --trials 6 --edits 12
+uv run python benchmarks/viewport.py mesh-faces --trials 6 --edits 12 --cached-clip-bounds
+```
+
+Use `mesh-faces --grid-size 50`, `shared-edges`, and `unique-edges` for the other cases. Each pair ran twice in fresh native processes on Desktop `a5b2336` and Core `115be2c`, with an Apple M1 Max, a 1658 × 1546 framebuffer, and 4× multisampling. The table shows the median of each reported percentile across the two runs.
+
+| Workload | Camera bounds p50 (ms) | Placement edit p50 (ms) | Placement edit p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 5,000-triangle mesh | 0.41 → 0.04 | 1.43 → 1.01 | 1.54 → 1.15 |
+| 500,000-triangle mesh | 38.62 → 0.07 | 83.73 → 44.62 | 90.32 → 47.25 |
+| 5,000 shared boxes with edges | 10.39 → 0.04 | 106.27 → 96.20 | 128.09 → 115.38 |
+| 5,000 unique boxes with edges | 10.35 → 0.04 | 112.72 → 106.72 | 119.29 → 108.66 |
+
+Selection counts and upload sizes matched in each pair. A native check against the scanned bounds confirmed conservative camera depth bounds and matching rendered frames in top and perspective views before a move, after it, and after undo. A production cache needs to follow changes to geometry, visibility, hierarchy, and cuts. The CPU drawing update remains the next measured cost on the dense mesh.
+
+## PyGfx trial viewport
+
+An initial check used the `mesh-faces` scene with `grid_size=200` and the `shared-edges` scene with `boxes=256` on an Apple M1 Max. Each backend ran in a fresh native Qt process with a 2000 × 1400 framebuffer, flat color, and guides hidden. The check orbited the camera between frames and timed 30 synchronous draws after eight warmup frames. OpenGL used `grabFramebuffer()` with multisampling disabled. PyGfx 0.18.0 used wgpu 0.33.0 on Metal and rendercanvas `force_draw()` with bitmap presentation.
+
+| Workload | OpenGL p50 (ms) | PyGfx p50 (ms) |
+| --- | ---: | ---: |
+| 80,000 triangles in one mesh | 4.73 | 5.68 |
+| 256 shared boxes with edges | 4.86 | 12.29 |
+
+Both timings include synchronous GPU readback. The PyGfx timing also includes its bitmap paint into Qt. The trial currently creates separate PyGfx drawables for each occurrence's faces and components. The next comparison can separate submission from presentation and measure the shared-box workload with batched geometry.

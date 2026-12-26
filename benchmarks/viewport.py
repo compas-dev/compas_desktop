@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import asdict
 from dataclasses import dataclass
+from functools import partial
 from functools import wraps
 from importlib.metadata import distribution
 from math import ceil
@@ -15,6 +16,7 @@ from math import sqrt
 from pathlib import Path
 from subprocess import run
 from time import perf_counter
+from typing import TYPE_CHECKING
 from typing import Any
 from unittest.mock import patch
 
@@ -38,11 +40,15 @@ from compas_desktop import Viewer
 from compas_desktop import ViewerConfig
 from compas_desktop import ViewportConfig
 from compas_desktop import WindowConfig
+from compas_desktop.desktop import viewport as viewport_module
 from compas_desktop.desktop.viewport import Viewport
 from compas_desktop.editor import SetObjectAttribute
 from compas_desktop.rendering.opengl_renderer import OpenGLRenderer
 from compas_desktop.rendering.scene_drawing import SceneDrawing
 from compas_desktop.rendering.scene_renderer import SceneRenderer
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 _CASES = ("mesh-faces", "shared-faces", "shared-edges", "unique-edges")
 _ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +76,8 @@ class BenchmarkConfig:
         Requested multisampling count.
     window_fraction
         Half the selection rectangle's size as a fraction of each viewport dimension.
+    cached_clip_bounds
+        Measure cached camera clipping bounds for the fixed scene's translation edits.
 
     Examples
     --------
@@ -87,6 +95,7 @@ class BenchmarkConfig:
     height: int = 800
     msaa: int = 4
     window_fraction: float = 0.1
+    cached_clip_bounds: bool = False
 
 
 def make_scene(config: BenchmarkConfig) -> tuple[Scene, SceneObject]:
@@ -213,13 +222,81 @@ def summarize(samples: list[float]) -> dict[str, int | float | list[float]]:
     return {"n": len(samples), "p50_ms": round(float(p50), 3), "p95_ms": round(float(p95), 3), "samples_ms": [round(value, 3) for value in samples]}
 
 
-def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
+def cached_clip_update(target: SceneObject) -> Callable[[Viewport], None]:
+    """Create a camera bounds update for a fixed scene with one translated occurrence.
+
+    Parameters
+    ----------
+    target
+        The occurrence translated by the benchmark.
+
+    Returns
+    -------
+    Callable[[Viewport], None]
+        The camera bounds update using cached bounds for the target and the rest of the scene.
+
+    Examples
+    --------
+    With the workload mounted in a native viewport, update the camera.
+
+    >>> cached_clip_update(target)(viewport)  # doctest: +SKIP
+
+    """
+    local_bounds: NDArray[np.float64] | None = None
+    fixed_min = np.full(3, np.inf, dtype=np.float32)
+    fixed_max = np.full(3, -np.inf, dtype=np.float32)
+    outward = np.array([[-np.inf], [np.inf]], dtype=np.float32)
+
+    def update(viewport: Viewport) -> None:
+        """Set the camera depth bounds from the translated box, annotations, and guides.
+
+        Parameters
+        ----------
+        viewport
+            The native viewport drawing the fixed workload.
+
+        Examples
+        --------
+        >>> update(viewport)  # doctest: +SKIP
+
+        """
+        nonlocal local_bounds, fixed_min, fixed_max
+        translation = np.asarray(target.worldtransformation.matrix, dtype=np.float64)[:3, 3]
+        if local_bounds is None:
+            drawing = viewport._drawing
+            moved = drawing.positions(frozenset({target.guid}))
+            bounds = np.stack((moved.min(axis=0), moved.max(axis=0)))
+            local_bounds = np.nextafter(bounds, outward).astype(np.float64) - translation
+            fixed = drawing.positions(drawing.object_guids - {target.guid})
+            if len(fixed):
+                fixed_min, fixed_max = fixed.min(axis=0), fixed.max(axis=0)
+
+        moved_bounds = np.nextafter((local_bounds + translation).astype(np.float32), outward)
+        scene_bounds = np.stack((np.minimum(moved_bounds[0], fixed_min), np.maximum(moved_bounds[1], fixed_max)))
+        points = [scene_bounds, viewport._annotation_overlay.positions]
+        if viewport._guides is not None:
+            points.append(viewport._guides[:, :3])
+        viewport._camera.set_clip_bounds(*points)
+
+    return update
+
+
+def benchmark(
+    config: BenchmarkConfig,
+    *,
+    renderer_type: type[OpenGLRenderer] = OpenGLRenderer,
+    renderer_factory: Callable[[SceneObject], OpenGLRenderer] | None = None,
+) -> dict[str, Any]:
     """Measure the stock Viewer with its sidebar visible in a native Qt window.
 
     Parameters
     ----------
     config
         Workload, sample counts, and window settings.
+    renderer_type
+        Renderer whose uploads and placement updates will be measured.
+    renderer_factory
+        Optional prototype constructor that receives the workload's target occurrence.
 
     Returns
     -------
@@ -237,9 +314,10 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
     scene, target = make_scene(config)
     scene_ms = (perf_counter() - start) * 1000
     timings: dict[str, list[float]] = {
-        key: [] for key in ("prepare", "upload", "click_query", "rectangle_query", "orbit_frame_cpu", "click", "rectangle", "move", "move_frame_cpu")
+        key: [] for key in ("prepare", "upload", "click_query", "rectangle_query", "orbit_frame_cpu", "click", "rectangle", "move", "move_frame_cpu", "clip_bounds")
     }
     frame_timings: list[float] = []
+    clip_bounds_timings: list[float] = []
     buffer_uploads: list[int] = []
     original_buffer_data = GL.glBufferData
     original_buffer_sub_data = GL.glBufferSubData
@@ -291,11 +369,14 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
         buffer_uploads.append(int(size))
         return original_buffer_sub_data(target_buffer, offset, size, data)
 
-    update_placements = getattr(OpenGLRenderer, "update_placements", None)
+    update_placements = getattr(renderer_type, "update_placements", None)
+    clip_update = cached_clip_update(target) if config.cached_clip_bounds else Viewport._update_clip_bounds
     with (
+        patch.object(viewport_module, "OpenGLRenderer", partial(renderer_factory, target)) if renderer_factory is not None else nullcontext(),
+        patch.object(Viewport, "_update_clip_bounds", timed(clip_update, clip_bounds_timings)),
         patch.object(SceneRenderer, "draw", timed(SceneRenderer.draw, timings["prepare"])),
-        patch.object(OpenGLRenderer, "upload", timed(OpenGLRenderer.upload, timings["upload"])),
-        patch.object(OpenGLRenderer, "update_placements", timed(update_placements, timings["upload"])) if update_placements is not None else nullcontext(),
+        patch.object(renderer_type, "upload", timed(renderer_type.upload, timings["upload"])),
+        patch.object(renderer_type, "update_placements", timed(update_placements, timings["upload"])) if update_placements is not None else nullcontext(),
         patch.object(SceneDrawing, "pick", timed(SceneDrawing.pick, timings["click_query"])),
         patch.object(SceneDrawing, "pick_window", timed(SceneDrawing.pick_window, timings["rectangle_query"])),
         patch.object(Viewport, "paintGL", timed(Viewport.paintGL, frame_timings)),
@@ -389,8 +470,10 @@ def benchmark(config: BenchmarkConfig) -> dict[str, Any]:
             for index in range(config.edits):
                 transform = Translation.from_vector([0.05 if index % 2 == 0 else 0.0, 0.0, 0.0]) * placement
                 start_upload = len(buffer_uploads)
+                start_bounds = len(clip_bounds_timings)
                 if not move(SetObjectAttribute("transformation", {target.guid: transform})):
                     raise RuntimeError("The benchmark placement edit did not move its target.")
+                timings["clip_bounds"].append(sum(clip_bounds_timings[start_bounds:]))
                 timings["move_frame_cpu"].append(measure_frame())
                 edit_upload_bytes.append(sum(buffer_uploads[start_upload:]))
 
@@ -492,6 +575,7 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--msaa", type=int, choices=(0, 2, 4, 8), default=4)
     parser.add_argument("--window-fraction", type=float, default=0.1, help="Half the rectangle size relative to each viewport dimension.")
+    parser.add_argument("--cached-clip-bounds", action="store_true", help="Update camera bounds from the translated occurrence's cached box.")
     args = parser.parse_args()
     if min(args.grid_size, args.boxes, args.trials, args.edits, args.width, args.height) < 1:
         parser.error("Geometry counts, sample counts, and window dimensions must be positive.")
