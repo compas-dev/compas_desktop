@@ -3,9 +3,7 @@
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtGui import QImage
-from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QCheckBox
 from PySide6.QtWidgets import QComboBox
 from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QDialogButtonBox
@@ -18,9 +16,11 @@ from PySide6.QtWidgets import QVBoxLayout
 from compas.colors import ColorMap
 from compas.scene import MeshObject
 
+from ..desktop.mesh_color_scale import color_ramp
 from ..desktop.theme import button_style
 from ..desktop.theme import settings_field_style
 from ..desktop.theme import window_palette
+from ..mesh_colormap import PALETTE_NAMES
 from ..mesh_colormap import numeric_vertex_attributes
 from ..mesh_colormap import vertex_scalars
 
@@ -30,11 +30,8 @@ if TYPE_CHECKING:
     from ..viewer import Viewer
 
 
-_PALETTES: tuple["ColorMapName", ...] = ("viridis", "plasma", "inferno", "magma")
-
-
 def selected_mesh(viewer: "Viewer") -> MeshObject | None:
-    """Find the sole selected mesh occurrence with vertices.
+    """Find the selected mesh with vertex data or an existing color map.
 
     Parameters
     ----------
@@ -44,7 +41,7 @@ def selected_mesh(viewer: "Viewer") -> MeshObject | None:
     Returns
     -------
     MeshObject | None
-        A mesh that can receive per-vertex colors, if one is selected.
+        A mesh whose vertex colors can be edited, if one is selected.
 
     Examples
     --------
@@ -55,11 +52,13 @@ def selected_mesh(viewer: "Viewer") -> MeshObject | None:
     if len(selection) != 1:
         return None
     target = viewer.scene.object(selection[0])
-    return target if isinstance(target, MeshObject) and target.mesh.number_of_vertices() else None
+    if isinstance(target, MeshObject) and (target.mesh.number_of_vertices() or viewer.editor.document.mesh_colormap(target.guid) is not None):
+        return target
+    return None
 
 
 def show_mesh_colormap(viewer: "Viewer") -> None:
-    """Apply a colormap to vertex data on the selected mesh.
+    """Edit or remove the selected mesh's colormap and viewport scale.
 
     Parameters
     ----------
@@ -78,7 +77,9 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         return
     mesh = target.mesh
     names = numeric_vertex_attributes(mesh)
-    if not names:
+    applied = viewer.editor.document.mesh_colormap(target.guid)
+    has_colors = bool(target.vertexcolor) or target.use_vertexcolors
+    if not names and applied is None and not has_colors:
         QMessageBox.information(viewer.window, "Mesh Color Map", "This mesh has no finite numeric vertex attributes.")
         return
 
@@ -97,16 +98,32 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
 
     attribute = QComboBox()
     attribute.setObjectName("meshColormap.attribute")
-    attribute.addItems(names)
+    for name in names:
+        attribute.addItem(name, name)
+    if applied is not None:
+        if applied.source in names:
+            attribute.setCurrentText(applied.source)
+        else:
+            attribute.addItem(f"{applied.source} (unavailable)" if applied.source else "Computed values")
+            attribute.setCurrentIndex(attribute.count() - 1)
     form.addRow("Vertex attribute", attribute)
     palette = QComboBox()
     palette.setObjectName("meshColormap.palette")
-    palette.addItems([name.title() for name in _PALETTES])
+    palettes: list["ColorMapName | ColorMap"] = list(PALETTE_NAMES)
+    palette.addItems([name.title() for name in PALETTE_NAMES])
+    if applied is not None:
+        if isinstance(applied.palette, str):
+            palette.setCurrentText(applied.palette.title())
+        else:
+            palettes.append(ColorMap(applied.palette))
+            palette.addItem("Custom")
+            palette.setCurrentIndex(palette.count() - 1)
     form.addRow("Color map", palette)
 
     range_mode = QComboBox()
     range_mode.setObjectName("meshColormap.range")
     range_mode.addItems(("Automatic", "Fixed"))
+    range_mode.setCurrentIndex(int(applied is not None and applied.fixed))
     form.addRow("Range", range_mode)
     minimum, maximum = QLineEdit(), QLineEdit()
     minimum.setObjectName("meshColormap.minimum")
@@ -119,6 +136,10 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
     ramp.setScaledContents(True)
     ramp.setFixedHeight(14)
     form.addRow(ramp)
+    show_legend = QCheckBox("Show color scale in viewport")
+    show_legend.setObjectName("meshColormap.showLegend")
+    show_legend.setChecked(applied is not None and applied.show_legend)
+    form.addRow(show_legend)
     coverage = QLabel()
     layout.addWidget(coverage)
     error = QLabel()
@@ -129,8 +150,9 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
     apply = buttons.addButton("Apply", QDialogButtonBox.ButtonRole.AcceptRole)
     layout.addWidget(buttons)
-    manual_bounds = "", ""
+    manual_bounds = (str(applied.bounds[0]), str(applied.bounds[1])) if applied is not None and applied.fixed else ("", "")
     data_bounds: tuple[float, float] | None = None
+    displayed_bounds: tuple[float, float] | None = None
 
     def show_range() -> None:
         """Display the selected attribute's range and count of finite values.
@@ -140,13 +162,21 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         >>> show_range()  # doctest: +SKIP
 
         """
-        nonlocal data_bounds
-        values = vertex_scalars(mesh, attribute.currentText()).values()
+        nonlocal data_bounds, displayed_bounds
+        source = attribute.currentData()
+        values = vertex_scalars(mesh, source).values() if isinstance(source, str) else ()
         data_bounds = (min(values), max(values)) if values else None
-        minimum.setPlaceholderText(f"{data_bounds[0]:.8g}" if data_bounds else "")
-        maximum.setPlaceholderText(f"{data_bounds[1]:.8g}" if data_bounds else "")
-        coverage.setText(f"{len(values):,} of {mesh.number_of_vertices():,} vertices have numeric values")
-        apply.setEnabled(bool(values))
+        displayed_bounds = applied.bounds if applied is not None and (source == applied.source or source is None) else data_bounds
+        minimum.setPlaceholderText(f"{displayed_bounds[0]:.8g}" if displayed_bounds else "")
+        maximum.setPlaceholderText(f"{displayed_bounds[1]:.8g}" if displayed_bounds else "")
+        coverage.setText(f"{len(values):,} of {mesh.number_of_vertices():,} vertices have numeric values" if source is not None else "")
+        apply.setEnabled(bool(values) or applied is not None)
+        palette.setEnabled(bool(values))
+        range_mode.setEnabled(bool(values))
+        show_legend.setEnabled(bool(values) or applied is not None)
+        minimum.setReadOnly(not values or range_mode.currentIndex() == 0)
+        maximum.setReadOnly(minimum.isReadOnly())
+        show_palette()
 
     def show_palette() -> None:
         """Draw the palette ramp in the same order used for mapping values.
@@ -156,11 +186,14 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         >>> show_palette()  # doctest: +SKIP
 
         """
-        colors = ColorMap.from_mpl(_PALETTES[palette.currentIndex()]).colors
-        image = QImage(len(colors), 1, QImage.Format.Format_RGB32)
-        for index, color in enumerate(colors):
-            image.setPixelColor(index, 0, QColor.fromRgbF(*color.rgb))
-        ramp.setPixmap(QPixmap.fromImage(image))
+        if data_bounds is None and applied is not None:
+            colors = applied.colors
+        else:
+            selected = palettes[palette.currentIndex()]
+            colors = ColorMap.from_mpl(selected).colors if isinstance(selected, str) else selected.colors
+            if range_mode.currentIndex() == 0 and data_bounds is not None and data_bounds[0] == data_bounds[1]:
+                colors = (colors[(len(colors) - 1) // 2],)
+        ramp.setPixmap(color_ramp(colors))
 
     def update_range_mode() -> None:
         """Enable the manual bounds when automatic scaling is off.
@@ -179,8 +212,9 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         else:
             minimum.setText(manual_bounds[0])
             maximum.setText(manual_bounds[1])
-        minimum.setReadOnly(use_data_range)
-        maximum.setReadOnly(use_data_range)
+        minimum.setReadOnly(use_data_range or data_bounds is None)
+        maximum.setReadOnly(minimum.isReadOnly())
+        show_palette()
 
     def apply_palette() -> None:
         """Apply through the Viewer and keep the dialog open on invalid bounds.
@@ -190,21 +224,41 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         >>> apply_palette()  # doctest: +SKIP
 
         """
+        source = attribute.currentData()
+        if data_bounds is None or not isinstance(source, str):
+            viewer.set_mesh_colormap_legend(target, show_legend.isChecked())
+            dialog.accept()
+            return
         try:
             bounds = None
-            if range_mode.currentIndex() == 1 and data_bounds is not None:
+            if range_mode.currentIndex() == 1 and displayed_bounds is not None:
                 try:
                     lower, upper = minimum.text().strip(), maximum.text().strip()
-                    bounds = float(lower) if lower else data_bounds[0], float(upper) if upper else data_bounds[1]
+                    bounds = float(lower) if lower else displayed_bounds[0], float(upper) if upper else displayed_bounds[1]
                 except ValueError as exc:
                     raise ValueError("Enter numeric minimum and maximum values.") from exc
-            viewer.color_mesh_vertices(target, attribute.currentText(), colormap=_PALETTES[palette.currentIndex()], value_range=bounds)
+            viewer.color_mesh_vertices(target, source, colormap=palettes[palette.currentIndex()], value_range=bounds, show_legend=show_legend.isChecked())
         except (ValueError, KeyError) as exc:
             error.setText(str(exc))
             error.show()
             return
         dialog.accept()
 
+    def remove_palette() -> None:
+        """Restore the vertex colors that preceded the map and close the dialog.
+
+        Examples
+        --------
+        >>> remove_palette()  # doctest: +SKIP
+
+        """
+        viewer.remove_mesh_colormap(target)
+        dialog.accept()
+
+    if applied is not None or has_colors:
+        remove = buttons.addButton("Remove Color Map" if applied is not None else "Clear Vertex Colors", QDialogButtonBox.ButtonRole.DestructiveRole)
+        remove.setObjectName("meshColormap.remove")
+        remove.clicked.connect(remove_palette)
     attribute.currentTextChanged.connect(show_range)
     palette.currentIndexChanged.connect(show_palette)
     range_mode.currentIndexChanged.connect(update_range_mode)
@@ -212,7 +266,6 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
     buttons.rejected.connect(dialog.reject)
     update_range_mode()
     show_range()
-    show_palette()
     try:
         dialog.exec()
     finally:

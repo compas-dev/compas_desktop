@@ -1,6 +1,7 @@
 """Public Viewer facade and assembly point."""
 
 from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import cast
 from uuid import UUID
 
 from compas.colors import ColorDict
+from compas.colors import ColorMap
 from compas.data import json_dump
 from compas.geometry import Plane
 from compas.scene import DimensionStyle
@@ -33,6 +35,8 @@ from .editor import InsertData
 from .editor import InsertObjects
 from .editor import SceneDocument
 from .editor.annotation_commands import AddAnnotation
+from .editor.document_scenes import ActivateScene
+from .editor.document_scenes import AddScene
 from .editor.mesh_vertex_colors import SetMeshVertexColors
 from .editor.saved_view import SetSavedView
 from .extensions import ExtensionRegistry
@@ -40,11 +44,13 @@ from .extensions import Sidebar
 from .extensions import ViewerExtension
 from .interaction import View
 from .interaction.plane_projection import clip_view_matrix
+from .mesh_colormap import MeshColorMap
 from .mesh_colormap import map_vertex_colors
 from .mesh_colormap import vertex_scalars
 from .persistence import SceneFileStore
 from .persistence import export_scene
 from .persistence.section_svg import write_section_svg
+from .rendering import Primitive
 from .rendering import ScenePresenter
 from .rendering import SceneRenderer
 from .theme import Appearance
@@ -57,7 +63,6 @@ if TYPE_CHECKING:
     from PySide6.QtCore import SignalInstance
     from PySide6.QtWidgets import QMainWindow
 
-    from compas.colors import ColorMap
     from compas.colors.colormap import ColorMapName
     from compas.data import Data
     from compas.scene import ComponentAnchor
@@ -183,6 +188,12 @@ class Viewer:
         self._window = ViewerWindow(self._viewport, layout.title, self.config.window, self.config.appearance)
         self._unsubscribe_editor = self.editor.subscribe(self._document_changed)
         self._window.build_layout(self, registry, layout)
+        self._window.selection_changed.connect(self._refresh_mesh_color_scale)
+        self._window.scene_refreshed.connect(self._refresh_mesh_color_scale)
+        self._window.render_mode_changed.connect(self._refresh_mesh_color_scale)
+        self.cutting_planes_changed.connect(self._refresh_mesh_color_scale)
+        self._window.isolation_changed.connect(self._refresh_mesh_color_scale)
+        self._refresh_mesh_color_scale()
 
     @property
     def window(self) -> "QMainWindow":
@@ -202,12 +213,12 @@ class Viewer:
 
     @property
     def scene(self) -> Scene:
-        """The Core scene in the active document.
+        """The active Core scene in the working document.
 
         Returns
         -------
         Scene
-            The Core scene in the active document.
+            The active scene.
 
         Examples
         --------
@@ -215,6 +226,23 @@ class Viewer:
 
         """
         return self.editor.document.scene
+
+    @property
+    def scenes(self) -> "Mapping[UUID, Scene]":
+        """Return the document's scenes in insertion order, keyed by GUID.
+
+        Returns
+        -------
+        Mapping[UUID, Scene]
+            A read-only mapping of the active and inactive scenes.
+
+        Examples
+        --------
+        >>> viewer.scenes[viewer.scene.guid] is viewer.scene  # doctest: +SKIP
+        True
+
+        """
+        return self.editor.document.scenes
 
     @property
     def document_path(self) -> Path | None:
@@ -246,8 +274,11 @@ class Viewer:
         >>> viewer.has_unsaved_changes  # doctest: +SKIP
 
         """
-        scene = self.scene
-        return self.editor.is_modified or (self.document_path is None and bool(scene.objects or scene.annotations or self.saved_views or getattr(scene, "annotation_groups", ())))
+        document = self.editor.document
+        return self.editor.is_modified or (
+            self.document_path is None
+            and bool(len(document.scenes) > 1 or document.item_store or self.scene.objects or self.scene.annotations or self.saved_views or self.scene.annotation_groups)
+        )
 
     @property
     def render_mode(self) -> RenderMode:
@@ -722,6 +753,59 @@ class Viewer:
         """
         self._replace_document(SceneDocument(Scene(context=self.scene.context)), None)
 
+    def add_scene(self, name: str) -> Scene:
+        """Create and activate an empty scene over the document's existing data.
+
+        Parameters
+        ----------
+        name
+            The scene name shown in the Scene sidebar.
+
+        Returns
+        -------
+        Scene
+            The new active Core scene.
+
+        Examples
+        --------
+        >>> inspection = viewer.add_scene("Inspection")  # doctest: +SKIP
+        >>> viewer.scene is inspection  # doctest: +SKIP
+        True
+
+        """
+        name = name.strip()
+        if not name:
+            raise ValueError("Enter a name for the new scene.")
+        scene = Scene(name, context=self.scene.context)
+        self.editor.execute(AddScene(scene), label=f"Add scene {name!r}")
+        return scene
+
+    def activate_scene(self, guid: UUID) -> bool:
+        """Switch the Scene tree and viewport to another scene in the document.
+
+        Parameters
+        ----------
+        guid
+            The GUID of a scene in the working document.
+
+        Returns
+        -------
+        bool
+            Whether the active scene changed.
+
+        Examples
+        --------
+        >>> original = viewer.scene.guid  # doctest: +SKIP
+        >>> inspection = viewer.add_scene("Inspection")  # doctest: +SKIP
+        >>> viewer.activate_scene(original)  # doctest: +SKIP
+        True
+
+        """
+        scene = self.scenes.get(guid)
+        if scene is None:
+            raise ValueError(f"No document scene has GUID {guid}.")
+        return self.editor.execute(ActivateScene(guid), label=f"Activate scene {scene.name!r}")
+
     def open_document(self, path: Path) -> None:
         """Load and present a working document from the supplied path.
 
@@ -980,6 +1064,7 @@ class Viewer:
         *,
         colormap: "ColorMapName | ColorMap" = "viridis",
         value_range: tuple[float, float] | None = None,
+        show_legend: bool | None = None,
     ) -> bool:
         """Color a mesh's vertices and faces from scalar vertex data as one undoable edit.
 
@@ -995,11 +1080,14 @@ class Viewer:
         value_range
             Fixed minimum and maximum for the map. By default the finite data sets
             the bounds. An automatic constant range uses the midpoint color.
+        show_legend
+            Whether the applied scale can appear in the viewport. None carries over
+            the existing map's setting or leaves the legend hidden for a new map.
 
         Returns
         -------
         bool
-            Whether the authored colors or face interpolation changed.
+            Whether the colors, interpolation, or map settings changed.
 
         Examples
         --------
@@ -1010,14 +1098,80 @@ class Viewer:
         >>> viewer.color_mesh_vertices(occurrence, lambda key: occurrence.mesh.vertex_coordinates(key)[2])  # doctest: +SKIP
 
         """
-        occurrence = self.scene.object(mesh.guid if isinstance(mesh, MeshObject) else mesh)
-        if not isinstance(occurrence, MeshObject):
-            raise TypeError("Vertex colormaps require a mesh scene object.")
+        occurrence = self._mesh_occurrence(mesh)
         values = vertex_scalars(occurrence.mesh, source)
         vertex_color = cast(ColorDict, occurrence.vertexcolor)
         default = getattr(vertex_color, "default_override", vertex_color.default)
         colors = map_vertex_colors(values, colormap, value_range, default)
-        return self.editor.execute(SetMeshVertexColors(occurrence.guid, colors, True), label="Color mesh by vertex data")
+        previous = self.editor.document.mesh_colormap(occurrence.guid)
+        applied = MeshColorMap(
+            source if isinstance(source, str) else None,
+            ColorMap(colormap.colors).colors if isinstance(colormap, ColorMap) else colormap,
+            value_range if value_range is not None else (min(values.values()), max(values.values())),
+            value_range is not None,
+            bool(previous and previous.show_legend) if show_legend is None else show_legend,
+            previous.previous_colors if previous is not None else deepcopy(vertex_color),
+            previous.previous_interpolation if previous is not None else occurrence.use_vertexcolors,
+        )
+        return self.editor.execute(SetMeshVertexColors(occurrence.guid, colors, True, applied), label="Color mesh by vertex data")
+
+    def remove_mesh_colormap(self, mesh: MeshObject | UUID) -> bool:
+        """Undoably remove a mesh's map and restore its previous vertex colors.
+
+        For colors saved without map settings, clear the per-vertex overrides
+        and use ordinary face colors.
+
+        Parameters
+        ----------
+        mesh
+            A mesh occurrence in the working scene or its GUID.
+
+        Returns
+        -------
+        bool
+            Whether the map or vertex colors changed.
+
+        Examples
+        --------
+        >>> viewer.remove_mesh_colormap(occurrence)  # doctest: +SKIP
+
+        """
+        occurrence = self._mesh_occurrence(mesh)
+        applied = self.editor.document.mesh_colormap(occurrence.guid)
+        current = cast(ColorDict, occurrence.vertexcolor)
+        colors = deepcopy(applied.previous_colors) if applied is not None else ColorDict()
+        colors.default = current.default_override
+        interpolate = applied.previous_interpolation if applied is not None else False
+        label = "Remove mesh color map" if applied is not None else "Clear mesh vertex colors"
+        return self.editor.execute(SetMeshVertexColors(occurrence.guid, colors, interpolate), label=label)
+
+    def set_mesh_colormap_legend(self, mesh: MeshObject | UUID, visible: bool) -> bool:
+        """Change the visibility of an applied scale without recalculating its colors.
+
+        Parameters
+        ----------
+        mesh
+            A mesh occurrence in the working scene or its GUID.
+        visible
+            Whether to display the scale while the mapped mesh is visible.
+
+        Returns
+        -------
+        bool
+            Whether the setting changed for an existing map.
+
+        Examples
+        --------
+        >>> viewer.set_mesh_colormap_legend(occurrence, True)  # doctest: +SKIP
+
+        """
+        occurrence = self._mesh_occurrence(mesh)
+        applied = self.editor.document.mesh_colormap(occurrence.guid)
+        if applied is None or applied.show_legend == visible:
+            return False
+        colors = cast(ColorDict, occurrence.vertexcolor)
+        edit = SetMeshVertexColors(occurrence.guid, colors, occurrence.use_vertexcolors, replace(applied, show_legend=visible))
+        return self.editor.execute(edit, label="Set mesh color scale visibility")
 
     def run_action(self, action_id: str) -> None:
         """Run a registered action, including actions without a UI control.
@@ -1503,14 +1657,83 @@ class Viewer:
         self.editor = DocumentEditor(document)
         self._unsubscribe_editor = self.editor.subscribe(self._document_changed)
         self._document_path = path
+        self._display_scene(presenter)
+
+    def _mesh_occurrence(self, mesh: MeshObject | UUID) -> MeshObject:
+        """Resolve a mesh occurrence in the working scene.
+
+        Parameters
+        ----------
+        mesh
+            A mesh occurrence or its GUID.
+
+        Returns
+        -------
+        MeshObject
+            The mesh occurrence in the active scene.
+
+        Examples
+        --------
+        >>> viewer._mesh_occurrence(occurrence.guid) is occurrence  # doctest: +SKIP
+
+        """
+        occurrence = self.scene.object(mesh.guid if isinstance(mesh, MeshObject) else mesh)
+        if not isinstance(occurrence, MeshObject):
+            raise TypeError("Vertex colormaps require a mesh scene object.")
+        return occurrence
+
+    def _refresh_mesh_color_scale(self) -> None:
+        """Display an enabled scale for a visible mesh, preferring the selection.
+
+        Examples
+        --------
+        >>> viewer._refresh_mesh_color_scale()  # doctest: +SKIP
+
+        """
+        maps = self.editor.document.mesh_colormaps
+        scene = self.scene
+        candidates = dict.fromkeys((*self.selected_object_guids, *(guid for scene_guid, guid in reversed(tuple(maps)) if scene_guid == scene.guid)))
+        drawing = self._presenter.drawing
+        for guid in candidates:
+            applied = maps.get((scene.guid, guid))
+            if applied is None or not applied.show_legend:
+                continue
+            occurrence = scene.object_store.get(guid)
+            if isinstance(occurrence, MeshObject) and (
+                (occurrence.use_vertexcolors and guid in drawing.ranges) or any(batch.guid == guid and batch.primitive is Primitive.POINTS for batch in drawing.components)
+            ):
+                self._viewport.set_mesh_color_scale(occurrence.name, applied)
+                return
+        self._viewport.set_mesh_color_scale("", None)
+
+    def _display_scene(self, presenter: ScenePresenter, *, selected_items: tuple[UUID, ...] = ()) -> None:
+        """Display a fresh scene presentation and reset scene-specific controls.
+
+        Parameters
+        ----------
+        presenter
+            The prepared drawing for the active scene.
+        selected_items
+            Shared data items to keep selected when changing scenes.
+
+        Examples
+        --------
+        Rebuild the scene presentation after switching the active scene.
+
+        >>> viewer._display_scene(presenter)  # doctest: +SKIP
+
+        """
+        was_isolated = self._presenter.is_isolated
         self._presenter = presenter
         self._viewport.cancel_distance_measurement()
         self._viewport.set_drawing(presenter.drawing)
         self._viewport.set_annotations(self.scene)
-        self.select_items(())
+        self.select_items(selected_items)
         self.select_annotations(())
         self.fit_scene()
         self.cutting_planes_changed.emit()
+        if was_isolated:
+            self._window.isolation_changed.emit()
         self.scene_refreshed.emit()
 
     def _document_changed(self, change: DocumentChange) -> None:
@@ -1526,6 +1749,10 @@ class Viewer:
         >>> viewer._document_changed(DocumentChange.SCENE)  # doctest: +SKIP
 
         """
+        if change is DocumentChange.ACTIVE_SCENE:
+            presenter = ScenePresenter(self.editor.document, self._scene_renderer, wireframe=self.render_mode is RenderMode.WIREFRAME)
+            self._display_scene(presenter, selected_items=self._selected_item_guids)
+            return
         if self._presenter.refresh(change):
             self._viewport.set_drawing(self._presenter.drawing, changed_placements=self._presenter.placement_updates)
             self.select_objects(guid for guid in self._selected_object_guids if guid in self.scene.object_store)

@@ -1,6 +1,7 @@
 """Round-trip scene documents through the file adapter."""
 
 import json
+from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
@@ -14,6 +15,8 @@ from compas.scene import PointObject
 from compas.scene import Scene
 from compas.scene import TextAnnotation
 from compas_desktop import SceneDocument
+from compas_desktop.editor import DocumentEditor
+from compas_desktop.editor.document_scenes import AddScene
 from compas_desktop.interaction import Camera
 from compas_desktop.interaction import View
 from compas_desktop.persistence import SceneFileStore
@@ -61,6 +64,46 @@ def test_failed_save_leaves_existing_document_readable(tmp_path, monkeypatch):
         store.save(SceneDocument(scene), path)
     assert store.load(path).scene.name == "Wall"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_scene_archive_preserves_multiple_scenes_and_active_scene(tmp_path):
+    fabrication = Scene("Fabrication")
+    point = Point(1, 2, 3)
+    original = fabrication.add(point, pointsize=5)
+    views = {"Plan": Camera().settings.with_view(View.TOP)}
+    document = SceneDocument(fabrication, saved_views=views)
+    editor = DocumentEditor(document)
+    inspection = Scene("Inspection")
+    assert editor.execute(AddScene(inspection))
+    duplicate = inspection.add_reference(point.guid, object_type=PointObject, name="Inspection marker", pointsize=12, transformation=Translation.from_vector([0, 0, 10]))
+    store = SceneFileStore()
+    path = tmp_path / "scenes.compasscene"
+    store.save(document, path)
+
+    with ZipFile(path) as archive:
+        items = json_loads(archive.read("items.json").decode("utf-8"))
+    assert [item.guid for item in items] == [point.guid]
+
+    restored = store.load(path)
+    assert tuple(restored.scenes) == (fabrication.guid, inspection.guid)
+    assert restored.scene.guid == inspection.guid
+    before = restored.scenes[fabrication.guid].object(original.guid)
+    after = restored.scene.object(duplicate.guid)
+    assert before.item is after.item is restored.item_store[point.guid]
+    assert (before.pointsize, after.pointsize) == (5, 12)
+    assert before.worldtransformation != after.worldtransformation
+    assert restored.saved_views == views
+
+    restored.scene.remove(after)
+    assert not restored._discard_unreferenced_items((point.guid,))
+    assert restored.item_store[point.guid] is before.item
+
+    inactive = restored.scenes[fabrication.guid]
+    missing = uuid4()
+    inactive.add_reference(missing, name="Missing marker", object_type=PointObject)
+    with pytest.raises(ValueError, match=str(missing)):
+        store.save(restored, path)
+    assert store.load(path).scene.guid == inspection.guid
 
 
 def test_scene_archive_round_trips_named_camera_settings(tmp_path):

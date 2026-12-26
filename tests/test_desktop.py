@@ -292,6 +292,63 @@ def test_scene_menu_places_existing_items_and_exports_selection(tmp_path, monkey
     viewer.window.close()
 
 
+def test_scene_selector_switches_shared_data_and_preserves_history(application, tmp_path, monkeypatch):
+    fabrication = Scene("Fabrication")
+    point = Point(1, 2, 3)
+    original = fabrication.add(point, name="Survey point")
+    viewer = Viewer(SceneDocument(fabrication))
+    window = viewer.window
+    selector = window.findChild(QComboBox, "viewerActiveScene")
+    tree = window.findChild(QTreeWidget, "viewerSceneTree")
+    window.show()
+    try:
+        if application.platformName() in {"cocoa", "windows", "xcb"}:
+            assert QTest.qWaitForWindowExposed(window, 4000)
+        assert selector.isHidden()
+        assert viewer.editor.execute(RenameObject(original.guid, "Control point"))
+        monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Inspection", True))
+        _menu_action(viewer, "Scene", "New Scene…").trigger()
+        inspection = viewer.scene
+        assert not selector.isHidden() and selector.currentText() == "Inspection"
+        assert tree.topLevelItemCount() == 0
+
+        monkeypatch.setattr(QInputDialog, "getItem", lambda parent, title, label, choices, *, current, editable: (choices[current], True))
+        _menu_action(viewer, "Scene", "Add Object…").trigger()
+        placed = inspection.objects[0]
+        assert placed.item is original.item is point
+        assert viewer._viewport._drawing.object_guids == {placed.guid}
+
+        viewer.select_items((point.guid,))
+        viewer.isolate_selected()
+        viewer.set_cutting_planes([CuttingPlane(Plane((0, 0, 5), (0, 0, 1)), CutMode.CLIP, "Inspection clip")])
+        assert viewer.is_isolated and viewer.cutting_planes
+        selector.setFocus()
+        QTest.keyClick(selector, Qt.Key.Key_Up)
+        assert selector.currentText() == "Fabrication" and viewer.scene is fabrication
+        assert tree.topLevelItem(0).text(0) == "Control point"
+        assert viewer.selected_object_guids == (original.guid,)
+        assert viewer._viewport._drawing.object_guids == {original.guid}
+        assert not viewer.is_isolated and not viewer.cutting_planes
+
+        assert viewer.editor.seek(0)
+        assert tuple(viewer.scenes.values()) == (fabrication,)
+        assert selector.isHidden() and original.name == "Survey point"
+        assert viewer.editor.seek(4)
+        assert viewer.scene is fabrication and original.name == "Control point"
+        assert inspection.objects[0].guid == placed.guid
+        assert inspection.objects[0].item is point
+
+        assert viewer.activate_scene(inspection.guid)
+        path = tmp_path / "inspection.compasscene"
+        viewer.save_document(path)
+        viewer.open_document(path)
+        assert viewer.scene.guid == inspection.guid and selector.currentText() == "Inspection"
+        assert tree.topLevelItemCount() == 1
+        assert viewer.scene.objects[0].item is viewer.scenes[fabrication.guid].objects[0].item
+    finally:
+        window.close()
+
+
 def test_data_menu_creates_and_exports_unplaced_items(tmp_path, monkeypatch):
     scene = Scene()
     existing = scene.add(Box(name="Sample box"))
@@ -3611,6 +3668,7 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         assert not viewer.editor.history and not occurrence.use_vertexcolors
         minimum.setText("0")
         maximum.setText("10")
+        dialog.findChild(QCheckBox, "meshColormap.showLegend").setChecked(True)
         apply.click()
         return dialog.result()
 
@@ -3623,12 +3681,26 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         assert not sidebar_button.isHidden()
         sidebar_button.click()
         assert occurrence.use_vertexcolors and not other.use_vertexcolors
+        applied = viewer.editor.document.mesh_colormap(occurrence.guid)
+        assert applied is not None and (applied.source, applied.palette, applied.bounds, applied.fixed, applied.show_legend) == ("stress", "plasma", (0, 10), True, True)
         plasma = ColorMap.from_mpl("plasma")
         assert [occurrence.vertexcolor[key] for key in range(4)] == [plasma(0.0), plasma(0.5), plasma(1.0), Color.red()]
         assert viewer.editor.undo()
         assert not occurrence.use_vertexcolors and occurrence.vertexcolor.__data__ == old_colors.__data__
         assert viewer.editor.redo()
         assert occurrence.use_vertexcolors
+
+        def verify_active(dialog):
+            assert dialog.findChild(QComboBox, "meshColormap.attribute").currentText() == "stress"
+            assert dialog.findChild(QComboBox, "meshColormap.palette").currentText() == "Plasma"
+            assert dialog.findChild(QComboBox, "meshColormap.range").currentText() == "Fixed"
+            assert float(dialog.findChild(QLineEdit, "meshColormap.minimum").text()) == 0
+            assert float(dialog.findChild(QLineEdit, "meshColormap.maximum").text()) == 10
+            assert dialog.findChild(QCheckBox, "meshColormap.showLegend").isChecked()
+            return dialog.result()
+
+        monkeypatch.setattr(QDialog, "exec", verify_active)
+        action.trigger()
 
         calls = []
 
@@ -3653,8 +3725,91 @@ def test_mesh_colormap_dialog_and_callable_edit_only_the_selected_occurrence(mon
         assert isinstance(restored, MeshObject) and restored.use_vertexcolors
         assert restored.vertexcolor.__data__ == occurrence.vertexcolor.__data__
         assert restored.mesh.vertex_attribute(1, "stress") == 5
+        applied = viewer.editor.document.mesh_colormap(restored.guid)
+        assert applied is not None and applied.source is None and applied.palette == custom.colors and applied.bounds == (0, 1)
+
+        def remove_computed(dialog):
+            assert dialog.findChild(QComboBox, "meshColormap.attribute").currentText() == "Computed values"
+            assert dialog.findChild(QComboBox, "meshColormap.palette").currentText() == "Custom"
+            dialog.findChild(QPushButton, "meshColormap.remove").click()
+            return dialog.result()
+
+        viewer.select_object(restored.guid)
+        monkeypatch.setattr(QDialog, "exec", remove_computed)
+        action.trigger()
+        assert viewer.editor.document.mesh_colormap(restored.guid) is None
+        assert not restored.use_vertexcolors and restored.vertexcolor.__data__ == old_colors.__data__
+        assert viewer.editor.undo()
+        assert viewer.editor.document.mesh_colormap(restored.guid) == applied and restored.use_vertexcolors
+        assert viewer.editor.redo() and not restored.use_vertexcolors
     finally:
         viewer.window.close()
+
+
+def test_mesh_colormap_dialog_can_clear_preexisting_vertex_colors(monkeypatch):
+    """Clear baked colors without inferring an attribute or palette from them."""
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    colors = ColorDict(Color.red())
+    colors[0] = Color.blue()
+    occurrence = scene.add(mesh, vertexcolor=colors, use_vertexcolors=True)
+    viewer = Viewer(SceneDocument(scene))
+
+    def clear(dialog):
+        button = dialog.findChild(QPushButton, "meshColormap.remove")
+        assert button.text() == "Clear Vertex Colors"
+        button.click()
+        return dialog.result()
+
+    try:
+        viewer.select_object(occurrence.guid)
+        monkeypatch.setattr(QDialog, "exec", clear)
+        viewer.run_action("viewer.mesh_colormap")
+        assert not occurrence.use_vertexcolors and not occurrence.vertexcolor and occurrence.vertexcolor.default == Color.red()
+        assert viewer.editor.undo()
+        assert occurrence.use_vertexcolors and occurrence.vertexcolor.__data__ == colors.__data__
+    finally:
+        viewer.window.close()
+
+
+@pytest.mark.parametrize("backend", ["opengl", "pygfx"])
+def test_native_mesh_colormap_scale_tracks_rendered_faces_without_intercepting_input(application, backend):
+    """Verify the optional scale in the composed viewport through visibility changes."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop.")
+    if backend == "pygfx":
+        pytest.importorskip("pygfx")
+
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
+    occurrence = scene.add(mesh, name="Stress", show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(backend=backend, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    try:
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        assert viewer.color_mesh_vertices(occurrence, "x", colormap="plasma", value_range=(-2, 4), show_legend=True)
+        legend = window.findChild(QWidget, "viewport.meshColorScale")
+        assert legend.isVisible()
+        assert legend.findChild(QLabel, "meshColorScale.minimum").text() == "-2"
+        assert legend.findChild(QLabel, "meshColorScale.maximum").text() == "4"
+        window.resize(900, 600)
+        application.processEvents()
+        assert viewer._viewport.rect().contains(legend.geometry())
+        hit = window.childAt(legend.mapTo(window, legend.rect().center()))
+        assert hit is not None and hit is not legend and not legend.isAncestorOf(hit)
+        viewer.set_render_mode(RenderMode.WIREFRAME)
+        assert legend.isHidden()
+        viewer.set_render_mode(RenderMode.FLAT)
+        assert legend.isVisible()
+        viewer.editor.execute(SetObjectAttribute("show", {occurrence.guid: False}))
+        assert legend.isHidden()
+        assert viewer.editor.undo() and legend.isVisible()
+        assert viewer.set_mesh_colormap_legend(occurrence, False) and legend.isHidden()
+        assert viewer.editor.undo() and legend.isVisible()
+    finally:
+        window.close()
 
 
 def test_native_mesh_colormap_interpolates_vertex_colors_across_faces(application):

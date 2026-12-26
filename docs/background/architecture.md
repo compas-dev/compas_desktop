@@ -51,7 +51,7 @@ Layouts can reuse the stock `scene_panel()` and `register_view_actions()` indepe
 
 The Scene panel presents the Core hierarchy, keyed by scene-object GUID. A group or a geometry occurrence can have children. An occurrence owns its placement, visibility, and other presentation state. Several occurrences may reference the same item.
 
-The document supplies a GUID-indexed item store to the Core Scene. `SceneDocument.item_store` exposes placed and unplaced data. Removing an occurrence leaves the data in the document. Undoing an insertion also restores the inventory of items introduced by that edit. A standalone Core Scene manages its own bindings. Tree rows and selection use scene-object GUIDs so shared items appear under the correct parents with their own settings.
+The document supplies one GUID-indexed item store to all its Core scenes. `SceneDocument.item_store` exposes placed and unplaced data. Removing an occurrence leaves the data in the document. Undoing an insertion discards introduced items only when no scene still references them. A standalone Core Scene manages its own bindings. Tree rows and selection use scene-object GUIDs so shared items appear under the correct parents with their own settings.
 
 The stock sidebar's Data tab reads `SceneDocument.item_store` and lists each item once by GUID. It uses the same type icons as the Scene tree. The Viewer tracks selected data GUIDs for Data export and uses them to highlight bound scene objects. A vertical splitter separates the inventory from the read-only metadata and counts for the selected items. Data menu creation and import use an undoable inventory edit that reuses the current viewport drawing. **Scene → Add Object** and **Data → Add to Scene** create scene objects bound to existing store entries. The Data tab's placement button calls the same operation as **Data → Add to Scene**.
 
@@ -109,6 +109,8 @@ Core `FrameObject`, `PlaneObject`, and `VectorObject` provide settings for refer
 
 `editor/document_store.py` defines `DocumentStore`. `persistence/scene_file_store.py` implements it for `.compasscene` archives. Each archive contains `scene.json` for the reference-only Core scene and `items.json` for the entire document item store. When a document has named camera views, `views.json` stores their settings separately from the Core scene. Opening reconnects the scene to its item store by GUID. Save and Open validate that every referenced item is present, including references from hidden objects and annotations. Saving replaces the archive atomically. The default File actions and Python use the same Viewer document operations. Viewer prepares the new presentation before it switches documents or resets the working edit history. The editor tracks the saved position through undo, redo, and edits on a new branch. The File actions use this state to offer Save, Discard, or Cancel before replacing a working document.
 
+The mesh colormap editor stores its source, palette, range, and previous vertex colors in the Desktop document, keyed by scene and mesh occurrence. Scene colors stay on the Core mesh occurrence so other renderers can use them. The optional `colormaps.json` archive member restores the dialog and legend settings when a Desktop document is reopened.
+
 The Scene menu uses the same export operation as Python. `persistence/scene_export.py` writes lossless JSON with the exported scene and the items it references. For USD and glTF it asks `SceneRenderer` for world-space primitives using authored scene settings and sends those batches to each format writer. The Scene tree submits `MoveObjects` through `DocumentEditor`. The command changes parents and sibling positions and retains each occurrence's local transformation. Core composes world transformations from the current hierarchy after each move, Undo, or Redo.
 
 Name a module after its primary class in snake_case, such as `scene_presenter.py` and `scene_renderer.py`. Use a responsibility name for grouped definitions, such as `config.py` and `contributions.py`. Keep each package's public exports explicit in `__init__.py`.
@@ -163,14 +165,12 @@ The target follows Document–View for window composition, Ports and Adapters be
 - Put new drawing implementations in `rendering/` and register them by scene-object type. Review the typed Core pairing before adding a Viewer-side workaround.
 - Keep a masonry assessment application separate. Its analysis stays callable from Python. Its Viewer integration contributes actions, panels, and later result visualization through the public extension API.
 
-## Future work
+## Multiple scenes over shared data
 
-### Multiple scenes over shared data
+Each scene owns its hierarchy, annotations, item references, and visualization settings. A fabrication scene and an inspection scene can reference the same mesh with separate placements and display settings. Changes to the mesh data apply wherever it is referenced. `SceneDocument.scene` returns the active scene and `SceneDocument.scenes` lists the scenes by GUID.
 
-The current document item store can support a future collection of scenes with an active scene ID. Each Core scene declares its hierarchy, annotations, item references, and authored visualization settings. For example, a fabrication scene and an inspection scene can reference the same mesh and give it different placements or display settings. A change to the mesh data applies wherever that item is referenced.
+Creating and activating scenes records edits on the shared document timeline. Replaying a switch restores the active scene for the surrounding edits. The Viewer rebuilds its presentation on a switch, clears scene-specific selection, isolation, and cutting planes, and fits the active scene. A selected Data item highlights occurrences in the new scene. Scene export uses the active scene and its references. Saved camera views belong to the document.
 
-- **Document** creates and imports scenes, selects the active scene, and saves the scene collection and shared data together. On import, reuse matching items by GUID and report a conflict if the same GUID identifies different data. Validate the import before adding its scene or items.
-- **Scene** acts on the active scene. Adding an occurrence places an item from the shared store. JSON export resolves the active scene's references and packages only the items the exported scene or selection needs. USD and glTF export the active scene's geometry.
-- **Data** manages the shared items, including data awaiting placement. Removing an occurrence from a scene leaves its item available. Deleting an item from the store checks references across every scene in the document.
+A single-scene archive stores one `scene.json`. A multi-scene archive stores the ordered scenes and active scene GUID in `scenes.json`. Both store each item once in `items.json` and use the same named view member. The archive loader migrates older scene records and validates references across all scenes.
 
-The document archive needs a format for all scenes, the item store, and the active scene ID, with a read path for existing single-scene archives. Document commands need stable scene IDs so Undo and Redo can target the original scene after switching. Decide whether activation itself belongs in edit history, and verify that the Scene tree and viewport follow the active scene.
+Importing a scene into an existing document is future work. The proposed import should reuse matching items by GUID, report conflicts, and validate the scene and items before adding them to the collection.

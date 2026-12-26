@@ -2,20 +2,81 @@
 
 from collections.abc import Callable
 from collections.abc import Mapping
+from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING
 
+from compas.colors import Color
 from compas.colors import ColorDict
 from compas.colors import ColorMap
+from compas.colors.colormap import ColorMapName
 
 if TYPE_CHECKING:
-    from compas.colors import Color
-    from compas.colors.colormap import ColorMapName
     from compas.datastructures import Mesh
 
 
 type VertexSource = str | Callable[[int], float | None]
+type VertexPalette = ColorMapName | tuple[Color, ...]
+
+PALETTE_NAMES: tuple[ColorMapName, ...] = ("viridis", "plasma", "inferno", "magma")
+
+
+@dataclass(frozen=True, slots=True)
+class MeshColorMap:
+    """Keep the applied scale and the vertex colors it replaced.
+
+    Parameters
+    ----------
+    source
+        The vertex attribute name, or None for values computed in Python.
+    palette
+        The built-in palette name or the colors of a custom palette.
+    bounds
+        The range used to color the mesh, including resolved automatic bounds.
+    fixed
+        Whether the bounds were supplied explicitly.
+    show_legend
+        Whether the occurrence can display its scale in the viewport.
+    previous_colors
+        The vertex colors before the first map was applied.
+    previous_interpolation
+        Whether the mesh interpolated vertex colors before mapping.
+
+    Examples
+    --------
+    >>> applied = MeshColorMap("stress", "plasma", (0.0, 10.0), True, False, ColorDict(), False)
+    >>> applied.colors[0] == ColorMap.from_mpl("plasma")(0.0)
+    True
+
+    """
+
+    source: str | None
+    palette: VertexPalette
+    bounds: tuple[float, float]
+    fixed: bool
+    show_legend: bool
+    previous_colors: ColorDict
+    previous_interpolation: bool
+
+    @property
+    def colors(self) -> tuple["Color", ...]:
+        """Return the palette samples in ascending data order.
+
+        Returns
+        -------
+        tuple[Color, ...]
+            Palette colors, or just the midpoint color for a constant range.
+
+        Examples
+        --------
+        >>> applied = MeshColorMap("stress", "plasma", (10.0, 10.0), False, True, ColorDict(), False)
+        >>> applied.colors == (ColorMap.from_mpl("plasma")(0.5),)
+        True
+
+        """
+        colors = ColorMap.from_mpl(self.palette).colors if isinstance(self.palette, str) else self.palette
+        return (colors[(len(colors) - 1) // 2],) if self.bounds[0] == self.bounds[1] else colors
 
 
 def numeric_vertex_attributes(mesh: "Mesh") -> tuple[str, ...]:

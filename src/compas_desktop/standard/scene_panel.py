@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtCore import Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QAbstractItemView
+from PySide6.QtWidgets import QComboBox
 from PySide6.QtWidgets import QFrame
 from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSizePolicy
@@ -299,7 +300,7 @@ class _SceneTree(SidebarTree):
 
 
 class _ScenePanel(QWidget):
-    """Place the Scene tree and object settings together in the sidebar.
+    """Show the active scene selector, hierarchy, and object settings.
 
     Parameters
     ----------
@@ -314,7 +315,7 @@ class _ScenePanel(QWidget):
     """
 
     def __init__(self, viewer: "Viewer") -> None:
-        """Create a resizable split with an inset around Object Settings.
+        """Create the scene selector and a resizable split for settings.
 
         Parameters
         ----------
@@ -327,8 +328,18 @@ class _ScenePanel(QWidget):
 
         """
         super().__init__()
+        self._viewer = viewer
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self._scene_choices: tuple[tuple[UUID, str], ...] = ()
+        self._scene_selector = QComboBox()
+        self._scene_selector.setObjectName("viewerActiveScene")
+        self._scene_selector.setAccessibleName("Active scene")
+        self._scene_selector.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._scene_selector.activated.connect(self._activate_scene)
+        viewer.scene_refreshed.connect(self._refresh_scene_choices)
+        self._refresh_scene_choices()
+        layout.addWidget(self._scene_selector)
         self._splitter = QSplitter(Qt.Orientation.Vertical)
         self._splitter.setObjectName("viewerSceneSplitter")
         self._splitter.setChildrenCollapsible(False)
@@ -348,6 +359,42 @@ class _ScenePanel(QWidget):
         self._splitter.addWidget(settings)
         layout.addWidget(self._splitter)
         self._split_initialized = False
+
+    @Slot()
+    def _refresh_scene_choices(self) -> None:
+        """Show the active scene and refresh the choices when the document changes.
+
+        Examples
+        --------
+        >>> panel._refresh_scene_choices()  # doctest: +SKIP
+
+        """
+        choices = tuple((guid, scene.name) for guid, scene in self._viewer.scenes.items())
+        with QSignalBlocker(self._scene_selector):
+            if choices != self._scene_choices:
+                self._scene_choices = choices
+                self._scene_selector.clear()
+                self._scene_selector.addItems([name for _, name in choices])
+            active_guid = self._viewer.scene.guid
+            active_index = next(index for index, (guid, _) in enumerate(choices) if guid == active_guid)
+            self._scene_selector.setCurrentIndex(active_index)
+        self._scene_selector.setVisible(len(choices) > 1)
+
+    @Slot(int)
+    def _activate_scene(self, index: int) -> None:
+        """Activate the scene chosen from the sidebar list.
+
+        Parameters
+        ----------
+        index
+            The row selected by the user.
+
+        Examples
+        --------
+        >>> panel._activate_scene(0)  # doctest: +SKIP
+
+        """
+        self._viewer.activate_scene(self._scene_choices[index][0])
 
     def showEvent(self, event: "QShowEvent") -> None:
         """Give settings one-third of the available height on first show.

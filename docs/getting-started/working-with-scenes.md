@@ -2,9 +2,17 @@
 
 ## Open and save
 
-The File menu opens and saves `.compasscene` files. Each file contains the Core scene and the document's item store, available in Python as `viewer.editor.document.item_store`. A missing referenced item produces an error when saving or opening the document. Custom apps can supply their own `DocumentStore` to the Viewer constructor.
+The File menu opens and saves `.compasscene` files. Each file contains the document's scenes, which scene is active, and one shared item store. A missing referenced item produces an error when saving or opening the document. Custom apps can supply their own `DocumentStore` to the Viewer constructor.
 
 Opening an older COMPAS scene archive or JSON export migrates its saved display settings through Core. Saving writes the current scene schema.
+
+## Create and switch scenes
+
+Choose **Scene → New Scene…** to create and activate an empty scene. Use the selector above the **Scene** tree to switch among the document's scenes. The tree and viewport follow the active scene, and the viewport fits its geometry. Selection of shared Data items follows them into the active scene. Isolation and cutting-plane previews start fresh on a switch. Named camera views are available throughout the document.
+
+The **Data** tab lists the same items in every scene. Use **Scene → Add Object…** or **Data → Add to Scene** to place one item in several scenes with separate placements and display settings. The **Scene** menu exports the active scene. Scene creation and switching are part of the document's undo history.
+
+From Python, call `inspection = viewer.add_scene("Inspection")`, use `viewer.scenes` to look up scenes by GUID, or call `viewer.activate_scene(inspection.guid)` to return to a scene. `viewer.scene` is the active scene and `viewer.editor.document.item_store` is the shared inventory.
 
 ## Edit object settings
 
@@ -34,7 +42,7 @@ From Python, use `viewer.add_data([Point(1, 2, 3)])`, `viewer.import_data(Path("
 
 ## Inspect document data
 
-The right sidebar's **Data** tab lists all document items, including unplaced items. Select one or more rows to see their GUIDs, scene occurrence counts, and available topology counts in the lower pane. Drag the divider to resize it. The Viewer selects all scene objects that use the selected items and highlights the visible ones. Selecting only unplaced items clears the scene selection. Click an empty part of the viewport to clear both selections and the item details.
+The right sidebar's **Data** tab lists all document items, including unplaced items. Select one or more rows to see their GUIDs, occurrence counts in the active scene, and available topology counts in the lower pane. Drag the divider to resize it. The Viewer selects all objects in the active scene that use the selected items and highlights the visible ones. Selecting items with no occurrences in the active scene clears the scene selection. Click an empty part of the viewport to clear both selections and the item details.
 
 Click **Add to Scene** in the Data tab or choose **Data → Add to Scene** to create one scene object at scene level for each selected item. Each object shares its original data and has its own placement and display settings. The Viewer selects the new objects and records the whole insertion as one undoable edit.
 
@@ -44,7 +52,7 @@ Open **Edit → Document History**, select a state, and click **Go to State**. *
 
 From Python, read `viewer.editor.history` and `viewer.editor.history_position`. Call `viewer.editor.seek(0)` to move to the start or `viewer.editor.seek(len(viewer.editor.history))` to move to the end. Extensions can name an edit with `editor.execute(command, label="Move supports")`.
 
-History belongs to the current editing session. Opening or creating a document starts a new timeline. Calling `viewer.refresh_scene()` after editing Core directly also resets the timeline. A `.compasscene` archive saves the scene and all document items at the current position, including items with no occurrence in the scene.
+History belongs to the current editing session. Opening or creating a document starts a new timeline. Calling `viewer.refresh_scene()` after editing Core directly also resets the timeline. A `.compasscene` archive saves the scenes and all document items at the current position, including unplaced items.
 
 ## Edit from Python
 

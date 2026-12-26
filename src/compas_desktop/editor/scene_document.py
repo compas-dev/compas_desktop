@@ -18,16 +18,17 @@ if TYPE_CHECKING:
     from compas.data import Data
 
     from ..interaction import CameraSettings
+    from ..mesh_colormap import MeshColorMap
 
 
-@dataclass(frozen=True, slots=True, init=False)
+@dataclass(frozen=True, slots=True, init=False, eq=False)
 class SceneDocument:
-    """Own the working Core scene and the data store it uses.
+    """Own the Core scenes, their shared data, and the active scene.
 
     Parameters
     ----------
     scene
-        The Core scene.
+        The initial active Core scene.
     item_store
         An optional dictionary of document items keyed by GUID. If omitted, the
         document takes responsibility for the scene's existing item store.
@@ -49,9 +50,11 @@ class SceneDocument:
 
     """
 
-    scene: Scene
+    _active_scene_guid: "UUID"
+    _scenes: dict["UUID", Scene] = field(repr=False, compare=False)
     _items: dict["UUID", "Data"] = field(repr=False, compare=False)
     _saved_views: dict[str, "CameraSettings"] = field(repr=False, compare=False)
+    _mesh_colormaps: dict[tuple["UUID", "UUID"], "MeshColorMap"] = field(repr=False, compare=False)
 
     def __init__(self, scene: Scene, *, item_store: dict["UUID", "Data"] | None = None, saved_views: Mapping[str, "CameraSettings"] | None = None) -> None:
         """Attach the scene to the document's item store without copying data.
@@ -78,8 +81,45 @@ class SceneDocument:
         if any(not name or name != name.strip() for name in views):
             raise ValueError("Saved views require nonempty names without leading or trailing spaces.")
         object.__setattr__(self, "_items", scene.attach_item_store(item_store))
-        object.__setattr__(self, "scene", scene)
+        object.__setattr__(self, "_scenes", {scene.guid: scene})
+        object.__setattr__(self, "_active_scene_guid", scene.guid)
         object.__setattr__(self, "_saved_views", views)
+        object.__setattr__(self, "_mesh_colormaps", {})
+
+    @property
+    def scene(self) -> Scene:
+        """Return the active scene used by the editor and Viewer.
+
+        Returns
+        -------
+        Scene
+            The active Core scene.
+
+        Examples
+        --------
+        >>> SceneDocument(Scene("Survey")).scene.name
+        'Survey'
+
+        """
+        return self._scenes[self._active_scene_guid]
+
+    @property
+    def scenes(self) -> Mapping["UUID", Scene]:
+        """Return the document's scenes in insertion order, keyed by GUID.
+
+        Returns
+        -------
+        Mapping[UUID, Scene]
+            A read-only mapping of the active and inactive scenes.
+
+        Examples
+        --------
+        >>> document = SceneDocument(Scene("Fabrication"))
+        >>> list(document.scenes.values()) == [document.scene]
+        True
+
+        """
+        return MappingProxyType(self._scenes)
 
     @property
     def item_store(self) -> Mapping["UUID", "Data"]:
@@ -117,6 +157,89 @@ class SceneDocument:
 
         """
         return MappingProxyType(self._saved_views)
+
+    @property
+    def mesh_colormaps(self) -> Mapping[tuple["UUID", "UUID"], "MeshColorMap"]:
+        """Return the document's recorded maps by scene and occurrence.
+
+        Returns
+        -------
+        Mapping[tuple[UUID, UUID], MeshColorMap]
+            A read-only mapping across the document's scenes.
+
+        Examples
+        --------
+        >>> SceneDocument(Scene()).mesh_colormaps == {}
+        True
+
+        """
+        return MappingProxyType(self._mesh_colormaps)
+
+    def mesh_colormap(self, guid: "UUID") -> "MeshColorMap | None":
+        """Look up the applied map on a mesh occurrence in the active scene.
+
+        Parameters
+        ----------
+        guid
+            The mesh occurrence GUID.
+
+        Returns
+        -------
+        MeshColorMap | None
+            The applied map, if the document has its settings.
+
+        Examples
+        --------
+        >>> from uuid import uuid4
+        >>> SceneDocument(Scene()).mesh_colormap(uuid4()) is None
+        True
+
+        """
+        return self._mesh_colormaps.get((self._active_scene_guid, guid))
+
+    def _add_scene(self, scene: Scene) -> None:
+        """Attach a scene to the shared item store and append it to the document.
+
+        Parameters
+        ----------
+        scene
+            The Core scene with a GUID unique in this document.
+
+        Examples
+        --------
+        >>> document = SceneDocument(Scene("Fabrication"))
+        >>> inspection = Scene("Inspection")
+        >>> document._add_scene(inspection)
+        >>> document.scenes[inspection.guid] is inspection
+        True
+
+        """
+        if scene.guid in self._scenes:
+            raise ValueError(f"Duplicate document scene GUID: {scene.guid}.")
+        scene.attach_item_store(self._items)
+        self._scenes[scene.guid] = scene
+
+    def _activate_scene(self, guid: "UUID") -> None:
+        """Select a registered scene by its stable identifier.
+
+        Parameters
+        ----------
+        guid
+            The GUID of a scene in the document.
+
+        Examples
+        --------
+        >>> document = SceneDocument(Scene("Fabrication"))
+        >>> inspection = Scene("Inspection")
+        >>> document._add_scene(inspection)
+        >>> document._activate_scene(inspection.guid)
+        >>> document.scene.name
+        'Inspection'
+
+        """
+        if guid not in self._scenes:
+            raise ValueError(f"No document scene has GUID {guid}.")
+        object.__setattr__(self, "_active_scene_guid", guid)
 
     def _insert_items(self, items: Iterable["Data"]) -> tuple["Data", ...]:
         """Put unplaced data in the store, copying items whose GUID is already in use.
@@ -178,7 +301,7 @@ class SceneDocument:
         candidates = tuple(dict.fromkeys(guids))
         if not candidates:
             return ()
-        referenced = {entry.item_guid for entry in chain(self.scene.object_store.values(), self.scene.annotations)}
+        referenced = {entry.item_guid for scene in self._scenes.values() for entry in chain(scene.object_store.values(), scene.annotations)}
         return tuple(self._items.pop(guid) for guid in candidates if guid not in referenced and guid in self._items)
 
 
@@ -200,3 +323,4 @@ class DocumentChange(Enum):
     SAVED_VIEWS = auto()
     SCENE = auto()
     PLACEMENT = auto()
+    ACTIVE_SCENE = auto()

@@ -19,6 +19,7 @@ from .data_actions import register_data_actions
 from .document_history import show_document_history
 from .file_actions import register_file_actions
 from .scene_actions import register_scene_actions
+from .scene_actions import register_scene_creation_action
 from .scene_actions import register_scene_sidebar_actions
 from .scene_panel import scene_panel
 from .selection_actions import register_object_actions
@@ -62,6 +63,7 @@ class DefaultViewerUI:
         """
         file_actions = register_file_actions(registry)
         data_menu = register_data_actions(registry)
+        new_scene = register_scene_creation_action(registry)
         export_scene, export_selected, add_group, add_object = register_scene_actions(registry)
         rename_object, move_objects, expand_tree, collapse_tree, *object_settings = register_scene_sidebar_actions(registry)
         view_actions = register_view_actions(registry)
@@ -111,7 +113,22 @@ class DefaultViewerUI:
                     data_menu,
                     Menu(
                         "Scene",
-                        (export_scene, export_selected, None, add_group, add_object, rename_object, move_objects, None, expand_tree, collapse_tree, None, *object_settings),
+                        (
+                            new_scene,
+                            None,
+                            export_scene,
+                            export_selected,
+                            None,
+                            add_group,
+                            add_object,
+                            rename_object,
+                            move_objects,
+                            None,
+                            expand_tree,
+                            collapse_tree,
+                            None,
+                            *object_settings,
+                        ),
                     ),
                     annotations,
                     Menu(

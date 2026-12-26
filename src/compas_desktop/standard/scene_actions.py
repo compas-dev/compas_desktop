@@ -38,6 +38,30 @@ _EXPORT_FORMATS = {
 }
 
 
+def register_scene_creation_action(registry: ExtensionRegistry) -> str:
+    """Register creation of an additional scene over the document's data.
+
+    Parameters
+    ----------
+    registry
+        The registry for the current Viewer.
+
+    Returns
+    -------
+    str
+        The action ID for menus and shortcuts.
+
+    Examples
+    --------
+    >>> register_scene_creation_action(ExtensionRegistry())
+    'viewer.new_scene'
+
+    """
+    action = Action("viewer.new_scene", "New Scene…", _new_scene)
+    registry.add_action(action)
+    return action.id
+
+
 def register_scene_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     """Register scene operations and return their IDs in menu order.
 
@@ -294,6 +318,24 @@ def _export(viewer: "Viewer", *, selected: bool) -> None:
         viewer.export_scene(path, selected=selected)
     except (OSError, TypeError, ValueError, LookupError) as error:
         QMessageBox.critical(viewer.window, "Could not export scene", str(error))
+
+
+def _new_scene(viewer: "Viewer") -> None:
+    """Ask for a name and create an additional scene in the active document.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer that supplies the shared document inventory.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.new_scene")  # doctest: +SKIP
+
+    """
+    name, accepted = QInputDialog.getText(viewer.window, "New Scene", "Name", text="Scene")
+    if accepted and name.strip():
+        viewer.add_scene(name)
 
 
 def _add_group(viewer: "Viewer") -> None:

@@ -22,12 +22,16 @@ New meshes show faces, two-pixel edges, and five-pixel square vertex markers by 
 
 Select a mesh and choose **Color Map…** under **Object Settings → Color**, or **Scene → Color Mesh by Vertex Data…**. Choose a numeric vertex attribute and a palette. The data range uses the lowest and highest finite values, with the midpoint color for constant data. Set fixed bounds to compare separate meshes on the same scale. Values outside those bounds use the nearest end color, and missing or non-finite values use the default vertex color.
 
-The Viewer interpolates these colors across visible faces and uses them for visible vertex markers. Clear the selection to see the colors without the selection tint. **Flat Color** displays the palette without shading. Apply creates one undoable edit. Saving the scene stores the resulting colors on the mesh occurrence. Apply the map again when the source values change.
+The Viewer interpolates these colors across visible faces and uses them for visible vertex markers. Clear the selection to see the colors without the selection tint. **Flat Color** displays the palette without shading.
 
-From Python, pass the attribute name or a callable that receives a COMPAS mesh vertex key. A callable can return `None` for a vertex with no value. Supply a COMPAS `ColorMap` to use a custom palette.
+Enable **Show color scale in viewport** and click **Apply** to display the mesh name, data source, palette, and numeric range. The scale stays visible after deselection while the mesh displays its mapped colors. If several visible meshes have a scale enabled, the Viewer prefers the selected mesh.
+
+Reopen **Color Map…** to see the applied settings or choose **Remove Color Map** to restore the previous vertex colors and face interpolation. **Apply** and **Remove Color Map** are undoable. Desktop documents save both the applied settings and the resulting colors. For older documents with only baked vertex colors, **Clear Vertex Colors** clears the per-vertex overrides and keeps the default vertex color.
+
+Apply the map again when the source values change. From Python, pass the attribute name or a callable that receives a COMPAS mesh vertex key. A callable can return `None` for a vertex with no value. Supply a COMPAS `ColorMap` to use a custom palette. The dialog labels values supplied by a callable as **Computed values** and lets you show their scale or remove their map.
 
 ```pycon
->>> viewer.color_mesh_vertices(occurrence, "temperature", colormap="plasma", value_range=(20, 80))  # doctest: +SKIP
+>>> viewer.color_mesh_vertices(occurrence, "temperature", colormap="plasma", value_range=(20, 80), show_legend=True)  # doctest: +SKIP
 >>> viewer.color_mesh_vertices(occurrence, lambda key: occurrence.mesh.vertex_coordinates(key)[2])  # doctest: +SKIP
 ```
 

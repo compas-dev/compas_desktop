@@ -34,6 +34,7 @@ from ..theme import Theme
 from ..theme import ViewportColors
 from .annotation_overlay import AnnotationOverlay
 from .distance_overlay import DistanceOverlay
+from .mesh_color_scale import MeshColorScale
 from .orientation_overlay import OrientationOverlay
 from .selection_overlay import SelectionOverlay
 
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 
     from ..config import ViewportConfig
     from ..interaction import CameraSettings
+    from ..mesh_colormap import MeshColorMap
     from ..rendering.snap_query import SnapQuery
     from ..rendering.snap_query import WorldPoint
 else:
@@ -137,6 +139,7 @@ class _ViewportInteraction(_WidgetBase):
         self._orientation = OrientationOverlay(self._camera, self)
         self._selection_overlay = SelectionOverlay(self)
         self._distance_overlay = DistanceOverlay(self)
+        self._mesh_color_scale = MeshColorScale(self)
         self._distance_prompt = QLabel(self)
         self._distance_prompt.setObjectName("distanceMeasurementPrompt")
         self._distance_prompt.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -579,6 +582,7 @@ class _ViewportInteraction(_WidgetBase):
         self._theme = colors.apply(self._base_theme)
         self._orientation.set_theme(self._theme)
         self._annotation_overlay.set_theme(self._theme)
+        self._mesh_color_scale.set_theme(self._theme)
         if (previous.grid, previous.x_axis, previous.y_axis) != (
             self._theme.grid,
             self._theme.x_axis,
@@ -587,6 +591,23 @@ class _ViewportInteraction(_WidgetBase):
             self._guides = self._grid_vertices()
             self._upload_pending = True
         self._camera_changed()
+
+    def set_mesh_color_scale(self, name: str, applied: "MeshColorMap | None") -> None:
+        """Show or hide a color scale above the rendered viewport.
+
+        Parameters
+        ----------
+        name
+            The mapped mesh occurrence name.
+        applied
+            The applied map or None to hide the scale.
+
+        Examples
+        --------
+        >>> viewport.set_mesh_color_scale(occurrence.name, applied)  # doctest: +SKIP
+
+        """
+        self._mesh_color_scale.set_scale(name, applied)
 
     def set_selected(self, guids: tuple[UUID, ...]) -> None:
         """Highlight the selected scene objects.
@@ -656,6 +677,7 @@ class _ViewportInteraction(_WidgetBase):
         self._annotation_overlay.setGeometry(self.rect())
         self._selection_overlay.setGeometry(self.rect())
         self._distance_overlay.setGeometry(self.rect())
+        self._mesh_color_scale.reposition()
         self._camera_changed()
 
     def leaveEvent(self, event: "QEvent") -> None:

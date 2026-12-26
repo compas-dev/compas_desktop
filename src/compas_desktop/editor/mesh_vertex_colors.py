@@ -12,12 +12,13 @@ from compas.scene import MeshObject
 from .scene_document import DocumentChange
 
 if TYPE_CHECKING:
+    from ..mesh_colormap import MeshColorMap
     from .scene_document import SceneDocument
 
 
 @dataclass(frozen=True, slots=True)
 class SetMeshVertexColors:
-    """Replace per-vertex colors and the face interpolation setting in one edit.
+    """Replace vertex colors, face interpolation, and the applied map in one edit.
 
     Parameters
     ----------
@@ -27,6 +28,8 @@ class SetMeshVertexColors:
         The authored vertex colors and default.
     use_vertex_colors
         Whether mesh faces draw with interpolated vertex colors.
+    colormap
+        The applied map settings, or None for unmapped vertex colors.
 
     Examples
     --------
@@ -46,6 +49,7 @@ class SetMeshVertexColors:
     guid: UUID
     colors: ColorDict
     use_vertex_colors: bool
+    colormap: "MeshColorMap | None" = None
 
     @property
     def change(self) -> DocumentChange:
@@ -66,7 +70,7 @@ class SetMeshVertexColors:
         return DocumentChange.SCENE
 
     def apply(self, document: "SceneDocument") -> "SetMeshVertexColors | None":
-        """Store the mesh colors and capture the previous channel for Undo.
+        """Store the mesh colors and map settings and capture their previous state.
 
         Parameters
         ----------
@@ -76,7 +80,7 @@ class SetMeshVertexColors:
         Returns
         -------
         SetMeshVertexColors | None
-            The inverse edit, if the colors or interpolation setting changed.
+            The inverse edit when the colors, interpolation, or map changed.
 
         Examples
         --------
@@ -97,10 +101,18 @@ class SetMeshVertexColors:
         if not isinstance(target, MeshObject):
             raise TypeError("Vertex colormaps require a mesh scene object.")
         current = cast(ColorDict, target.vertexcolor)
+        current_map = document.mesh_colormap(self.guid)
         same_default = current.__data__["default"] == self.colors.__data__["default"]
-        if target.use_vertexcolors == self.use_vertex_colors and same_default and current == self.colors:
+        same_colors = same_default and current == self.colors
+        if same_colors and target.use_vertexcolors == self.use_vertex_colors and current_map == self.colormap:
             return None
-        previous = SetMeshVertexColors(self.guid, deepcopy(current), target.use_vertexcolors)
-        target.update_editable_attribute("vertexcolor", deepcopy(self.colors))
+        previous = SetMeshVertexColors(self.guid, deepcopy(current), target.use_vertexcolors, current_map)
+        if not same_colors:
+            target.update_editable_attribute("vertexcolor", deepcopy(self.colors))
         target.use_vertexcolors = self.use_vertex_colors
+        key = document.scene.guid, self.guid
+        if self.colormap is None:
+            document._mesh_colormaps.pop(key, None)
+        else:
+            document._mesh_colormaps[key] = self.colormap
         return previous

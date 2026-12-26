@@ -19,6 +19,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
     assert layout.right_panel == "viewer.scene"
     file_menu, edit_menu, data_menu, scene_menu, annotations_menu, view_menu, select_menu, analysis_menu, help_menu = layout.menus
     assert tuple(scene_menu.action_ids()) == (
+        "viewer.new_scene",
         "viewer.export_scene",
         "viewer.export_selected",
         "viewer.add_group",
