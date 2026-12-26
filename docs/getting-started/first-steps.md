@@ -45,7 +45,7 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 
 | Menu | Actions |
 | --- | --- |
-| File | New Document, Open Document, Save Document, and Save Document As. New and Open prompt when the current document has unsaved changes. |
+| File | New Document, Open Document, Save Document, Save Document As, and Save Screenshot. New and Open prompt when the current document has unsaved changes. |
 | Edit | Undo, Redo, Document History, Delete Selected, and object visibility. |
 | View | Camera, saved views, rendering modes, Cutting Planes, framing, grid and axes, appearance, sidebar controls, and Python Console. |
 | Select | Select by an object name substring, a base color from the scene, or an exact scene-object type. Invert Selection selects the remaining scene objects. |
@@ -56,6 +56,8 @@ The viewport highlights selected geometry in bright yellow in both themes. Use *
 | Help | Browse and run the current Viewer's commands with All Actions. |
 
 Choose **Help → All Actions…** to search the registered commands, including commands added by extensions. The overview shows where to find each action and any assigned shortcut. Actions that need a different selection or document state are marked **Unavailable**. Select a result and press **Enter** or choose **Run**. With the viewport focused, open the overview with **Ctrl+Shift+P** (**⌘⇧P** on macOS).
+
+Choose **File → Save Screenshot…** to save the current viewport as a PNG. The image includes visible overlays such as color scales and annotations and uses the viewport's device pixel size. From Python, call `viewer.save_screenshot(Path("screenshot.png"))` while the window is open.
 
 Choose **View → Python Console** to open or close the console below the viewport. The sidebar keeps its full height. Enter `len(viewer.scene.objects)` to inspect the scene or `viewer.fit_scene()` to frame it. Commands run in the current Viewer process and the console keeps its variables and output when hidden.
 
@@ -70,6 +72,42 @@ The **View** menu uses dividers between sections and groups plane commands under
 Choose **View → Set Camera Position…** to enter the camera position and the target it looks at. Both use world coordinates in scene units. Applying these coordinates sets a perspective view using the current field of view.
 
 Choose **View → Saved Views…**, enter a name, and click **Save Current View**. Select a saved view and click **Restore** or double-click its name. Both perspective and orthographic views can be saved. Saving, replacing, and removing a saved view can be undone. **Save Document** writes the named views to the `.compasscene` archive so you can restore them after reopening.
+
+## Preview and export a camera move
+
+Save two views with the same camera preset, then choose **View → Camera Move…**. Select the starting and ending views and set the duration. Press **Play** to preview or drag **Position** to scrub. Closing the dialog restores the camera you had before previewing.
+
+**Export PNG Sequence…** writes numbered images into a new folder. **Export MP4…** writes a single H.264 video using FFmpeg with `libx264` on your `PATH` or alongside Python. Both use the selected frame rate and include the first and last views. The dialog exports at 1280 × 720 and uses the active scene's displayed geometry and render mode. It uses OpenGL for offscreen rendering, including when previewing with PyGfx.
+
+The [Camera Move example](../examples/camera-move.md) opens a scene with two views ready to use.
+
+From Python, set the output dimensions when you need a different aspect ratio:
+
+```pycon
+>>> from pathlib import Path
+>>> from compas_desktop import CameraMove
+>>> move = CameraMove(viewer.saved_views["West"], viewer.saved_views["East"], duration=2)  # doctest: +SKIP
+>>> viewer.set_camera_settings(move.sample(1))  # doctest: +SKIP
+>>> viewer.export_camera_move(move, Path("orbit-frames"), size=(900, 1200), fps=24)  # doctest: +SKIP
+>>> viewer.export_camera_move_video(move, Path("orbit.mp4"), size=(900, 1200), fps=24)  # doctest: +SKIP
+```
+
+## Capture a scripted animation
+
+Use `viewer.capture_animation()` when a script drives the scene or camera. With the Viewer window open, pass a callback that prepares each frame. The capture uses the live viewport, including visible overlays such as color scales and annotations, and writes an MP4 using FFmpeg with `libx264`. Keep the viewport size fixed during capture.
+
+```pycon
+>>> from math import cos, sin, tau
+>>> from pathlib import Path
+>>> def update(frame):  # doctest: +SKIP
+...     angle = tau * frame / 120
+...     viewer.set_camera_position((6 * cos(angle), 6 * sin(angle), 3), (0, 0, 0))
+>>> viewer.capture_animation(Path("orbit.mp4"), update, frames=120, fps=24)  # doctest: +SKIP
+```
+
+In this example, 120 frames at 24 fps make a five-second video. The Viewer stays at the last state produced by the callback.
+
+To run the same kind of callback on the Qt timer, use `@viewer.on(interval=42, frames=120, capture=Path("orbit.mp4"), fps=24)`. The interval is in milliseconds. Use `capture` only when you want to record, and omit `frames` to run until the window closes. See the runnable [Capture Animation example](../examples/capture-animation.md).
 
 ## Window and viewport configuration
 

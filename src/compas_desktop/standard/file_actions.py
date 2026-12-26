@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 def register_file_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
-    """Register the default document actions and return their IDs.
+    """Register the default File menu actions and return their IDs.
 
     Parameters
     ----------
@@ -41,6 +41,7 @@ def register_file_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
         Action("viewer.open", "Open Document…", _open_document, icon_resource("open")),
         Action("viewer.save", "Save Document", _save_document, icon_resource("save")),
         Action("viewer.save_as", "Save Document As…", _save_document_as, icon_resource("save")),
+        Action("viewer.screenshot", "Save Screenshot…", _save_screenshot),
     )
     for action in actions:
         registry.add_action(action)
@@ -133,6 +134,31 @@ def _save_document_as(viewer: "Viewer") -> bool:
     if viewer.document_path is not None:
         dialog.selectFile(str(viewer.document_path))
     return bool(dialog.exec()) and _write_document(viewer, Path(dialog.selectedFiles()[0]))
+
+
+def _save_screenshot(viewer: "Viewer") -> None:
+    """Prompt for a PNG destination and save the current viewport.
+
+    Parameters
+    ----------
+    viewer
+        The Viewer whose viewport will be captured.
+
+    Examples
+    --------
+    >>> viewer.run_action("viewer.screenshot")  # doctest: +SKIP
+
+    """
+    dialog = QFileDialog(viewer.window, "Save Screenshot")
+    dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+    dialog.setNameFilter("PNG images (*.png)")
+    dialog.setDefaultSuffix("png")
+    dialog.selectFile("screenshot.png")
+    if dialog.exec() and (paths := dialog.selectedFiles()):
+        try:
+            viewer.save_screenshot(Path(paths[0]))
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.critical(viewer.window, "Could not save screenshot", str(error))
 
 
 def _write_document(viewer: "Viewer", path: Path | None = None) -> bool:

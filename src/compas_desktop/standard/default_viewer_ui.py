@@ -14,6 +14,7 @@ from .action_overview import show_action_overview
 from .analysis_actions import register_analysis_actions
 from .annotation_actions import register_annotation_actions
 from .camera_actions import register_camera_actions
+from .camera_move_dialog import register_camera_move_action
 from .cut_plane_actions import register_cut_plane_actions
 from .data_actions import register_data_actions
 from .document_history import show_document_history
@@ -72,6 +73,7 @@ class DefaultViewerUI:
         show_cuts, add_section, add_clip, *edit_cuts, export_cut, hide_cuts = register_cut_plane_actions(registry, include_panel_actions=True)
         settings_actions = register_viewport_settings_actions(registry)
         camera_actions = register_camera_actions(registry)
+        camera_move = register_camera_move_action(registry)
         sidebar_actions = register_sidebar_actions(registry)
         console_panel, toggle_console = register_console(registry)
         selection_actions = register_selection_actions(registry)
@@ -139,6 +141,7 @@ class DefaultViewerUI:
                             *camera_presets,
                             camera_settings,
                             *camera_actions,
+                            camera_move,
                             None,
                             *render_actions,
                             None,

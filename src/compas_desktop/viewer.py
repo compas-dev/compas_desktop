@@ -1,9 +1,12 @@
 """Public Viewer facade and assembly point."""
 
 from collections.abc import Iterable
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import replace
 from functools import partial
+from math import ceil
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -42,6 +45,7 @@ from .editor.saved_view import SetSavedView
 from .extensions import ExtensionRegistry
 from .extensions import Sidebar
 from .extensions import ViewerExtension
+from .interaction import Camera
 from .interaction import View
 from .interaction.plane_projection import clip_view_matrix
 from .mesh_colormap import MeshColorMap
@@ -58,9 +62,12 @@ from .theme import Theme
 from .theme import ViewportColors
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Generator
     from collections.abc import Mapping
 
     from PySide6.QtCore import SignalInstance
+    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QMainWindow
 
     from compas.colors.colormap import ColorMapName
@@ -68,6 +75,7 @@ if TYPE_CHECKING:
     from compas.scene import ComponentAnchor
     from compas.scene import SceneObject
 
+    from .interaction import CameraMove
     from .interaction import CameraSettings
     from .mesh_colormap import VertexSource
 
@@ -861,6 +869,82 @@ class Viewer:
         """
         export_scene(self.scene, path if path.suffix else path.with_suffix(".json"), selection=self.selected_object_guids if selected else None, renderer=self._scene_renderer)
 
+    def save_screenshot(self, path: Path) -> None:
+        """Save the displayed viewport and its visible overlays as a PNG.
+
+        The Viewer must be visible. The image uses the viewport's device pixel size.
+
+        Parameters
+        ----------
+        path
+            The destination file. Append the PNG suffix if omitted.
+
+        Examples
+        --------
+        In a running Viewer, save the current view from a script or an action.
+
+        >>> viewer.save_screenshot(Path("screenshot.png"))  # doctest: +SKIP
+
+        """
+        if path.suffix and path.suffix.lower() != ".png":
+            raise ValueError("A screenshot uses a .png file.")
+        destination = path if path.suffix else path.with_suffix(".png")
+        image = self._capture_viewport_image()
+        with TemporaryDirectory(dir=destination.parent) as directory:
+            staged = Path(directory) / destination.name
+            if not image.save(str(staged)):
+                raise OSError(f"Could not write screenshot to {destination}.")
+            staged.replace(destination)
+
+    def capture_animation(self, path: Path, update: "Callable[[int], None]", *, frames: int, fps: int = 24) -> Path:
+        """Capture a scripted animation from the open viewport as an H.264 MP4.
+
+        Run the update on the GUI thread before each capture. The video includes
+        visible overlays and uses the viewport's device pixel size. Keep the
+        viewport size fixed while capturing. FFmpeg pads odd dimensions by one pixel.
+        The Viewer retains the state produced by the updates.
+
+        Parameters
+        ----------
+        path
+            The destination file. Append the MP4 suffix if omitted.
+        update
+            A callback receiving a zero-based frame number. Use it to update
+            the camera or scene before the frame is captured.
+        frames
+            The positive number of frames to capture.
+        fps
+            The positive playback frame rate.
+
+        Returns
+        -------
+        Path
+            The destination of the completed animation.
+
+        Examples
+        --------
+        In an open Viewer with FFmpeg available, play a saved camera move in
+        the viewport and capture it with the current overlays.
+
+        >>> def update(frame):  # doctest: +SKIP
+        ...     viewer.set_camera_settings(move.sample(frame / 24))
+        >>> viewer.capture_animation(Path("animation.mp4"), update, frames=49, fps=24)  # doctest: +SKIP
+
+        """
+        if frames <= 0 or fps <= 0:
+            raise ValueError("Frame count and frame rate must be positive.")
+        if path.suffix and path.suffix.lower() != ".mp4":
+            raise ValueError("A captured animation uses an .mp4 file.")
+        if not self._viewport.isVisible():
+            raise RuntimeError("Show the Viewer window before capturing an animation.")
+        destination = path if path.suffix else path.with_suffix(".mp4")
+
+        from .desktop.drawing_video import write_mp4
+
+        with closing(self._animation_images(update, frames)) as images:
+            write_mp4(destination, images, fps=fps)
+        return destination
+
     def export_cutting_plane(self, guid: UUID, path: Path, *, perspective: bool = False, size: tuple[int, int] = (1600, 1200)) -> None:
         """Export a Section as SVG or a Clip as a plane-aligned PNG.
 
@@ -926,6 +1010,183 @@ class Viewer:
             if not image.save(str(staged)):
                 raise OSError(f"Could not write clip image to {destination}.")
             staged.replace(destination)
+
+    def export_camera_move(self, move: "CameraMove", path: Path, *, size: tuple[int, int] = (1280, 720), fps: int = 24) -> None:
+        """Render a fixed-rate PNG sequence without changing the Viewer camera.
+
+        Include the starting and ending cameras. Render the scene geometry
+        currently displayed, with its isolation, cuts, and render mode.
+
+        Parameters
+        ----------
+        move
+            The camera move to sample.
+        path
+            A new directory that will contain the numbered PNG frames.
+        size
+            The output width and height in pixels.
+        fps
+            The positive number of frames per second.
+
+        Examples
+        --------
+        >>> from compas_desktop import CameraMove
+        >>> move = CameraMove(viewer.saved_views["West"], viewer.saved_views["East"], 2)  # doctest: +SKIP
+        >>> viewer.export_camera_move(move, Path("orbit-frames"))  # doctest: +SKIP
+
+        """
+        if fps <= 0 or any(dimension <= 0 for dimension in size):
+            raise ValueError("Frame rate, width, and height must be positive.")
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(f"Choose a new directory for the PNG sequence: {path}.")
+
+        digits = max(6, len(str(ceil(move.duration * fps))))
+        with TemporaryDirectory(dir=path.parent) as directory:
+            staged = Path(directory) / "frames"
+            staged.mkdir()
+            with closing(self._camera_move_images(move, size, fps)) as images:
+                for index, image in enumerate(images):
+                    filename = staged / f"frame-{index:0{digits}d}.png"
+                    if not image.save(str(filename)):
+                        raise OSError(f"Could not write {filename.name}.")
+            staged.rename(path)
+
+    def export_camera_move_video(self, move: "CameraMove", path: Path, *, size: tuple[int, int] = (1280, 720), fps: int = 24) -> Path:
+        """Export a camera move as an H.264 MP4 video using FFmpeg.
+
+        Render both endpoints and the intervening frames with the current
+        scene, cuts, isolation, and render mode.
+
+        Parameters
+        ----------
+        move
+            The camera move to sample.
+        path
+            The file to write. Append `.mp4` if the path has no suffix.
+        size
+            The output width and height in pixels. Both must be positive and even.
+        fps
+            The positive number of frames per second.
+
+        Returns
+        -------
+        Path
+            The destination of the completed video.
+
+        Examples
+        --------
+        Export from a desktop Qt session with FFmpeg available.
+
+        >>> from compas_desktop import CameraMove
+        >>> move = CameraMove(viewer.saved_views["West"], viewer.saved_views["East"], 2)  # doctest: +SKIP
+        >>> viewer.export_camera_move_video(move, Path("orbit.mp4"))  # doctest: +SKIP
+
+        """
+        if fps <= 0 or any(dimension <= 0 or dimension % 2 for dimension in size):
+            raise ValueError("MP4 export needs a positive frame rate and positive, even image dimensions.")
+        if path.suffix and path.suffix.lower() != ".mp4":
+            raise ValueError("Camera move videos use an .mp4 file.")
+        destination = path if path.suffix else path.with_suffix(".mp4")
+
+        from .desktop.drawing_video import write_mp4
+
+        with closing(self._camera_move_images(move, size, fps)) as images:
+            write_mp4(destination, images, fps=fps)
+        return destination
+
+    def _capture_viewport_image(self) -> "QImage":
+        """Capture the visible viewport and its overlays or report a failed capture.
+
+        Returns
+        -------
+        QImage
+            The composited viewport image at device resolution.
+
+        Examples
+        --------
+        After opening the Viewer, capture the complete viewport.
+
+        >>> image = viewer._capture_viewport_image()  # doctest: +SKIP
+
+        """
+        if not self._viewport.isVisible():
+            raise RuntimeError("Show the Viewer window before capturing the viewport.")
+        image = self._viewport.capture_image()
+        if image.isNull():
+            raise RuntimeError("The viewport did not produce an image.")
+        return image
+
+    def _animation_images(self, update: "Callable[[int], None]", frames: int) -> "Generator[QImage, None, None]":
+        """Apply each script update and capture its resulting viewport frame.
+
+        Parameters
+        ----------
+        update
+            The callback that prepares each zero-based frame.
+        frames
+            The number of frames to capture.
+
+        Yields
+        ------
+        QImage
+            The viewport image after each update.
+
+        Examples
+        --------
+        With the Viewer open, capture two frames one at a time.
+
+        >>> for image in viewer._animation_images(update, 2):  # doctest: +SKIP
+        ...     print(image.width())
+
+        """
+        for frame in range(frames):
+            update(frame)
+            yield self._capture_viewport_image()
+
+    def _camera_move_images(self, move: "CameraMove", size: tuple[int, int], fps: int) -> "Generator[QImage, None, None]":
+        """Render the same camera samples for both image and video export.
+
+        Parameters
+        ----------
+        move
+            The camera move to render.
+        size
+            The output width and height in pixels.
+        fps
+            The frame rate for the samples between the endpoints.
+
+        Yields
+        ------
+        QImage
+            One image at a time, starting and ending at the saved views.
+
+        Examples
+        --------
+        Iterate in a desktop Qt session with OpenGL available.
+
+        >>> with closing(viewer._camera_move_images(move, (1280, 720), 24)) as images:  # doctest: +SKIP
+        ...     first = next(images)
+
+        """
+        from .desktop.drawing_image import render_drawing_frames
+        from .desktop.viewport import Viewport
+        from .desktop.viewport import surface_format
+
+        drawing = self._presenter.drawing
+        camera = Camera()
+        positions = drawing.positions()
+        camera.fit(positions)
+        camera.set_clip_bounds(positions)
+        format = self._viewport.format() if isinstance(self._viewport, Viewport) else surface_format(self.config.viewport.samples)
+        background = self._viewport.colors.apply(self.viewport_base_theme).background
+        last_frame = ceil(move.duration * fps)
+        if (last_frame - 1) / fps >= move.duration:
+            last_frame -= 1
+        with render_drawing_frames(drawing, size, surface_format=format, mode=self.render_mode, background=background) as render:
+            for index in range(last_frame + 1):
+                time = move.duration if index == last_frame else index / fps
+                camera.set_settings(move.sample(time))
+                yield render(camera.matrix(*size))
 
     def add_items(self, items: Iterable["Data"], *, parent: UUID | None = None) -> tuple["SceneObject", ...]:
         """Add document data and select its scene occurrences as a single edit.
@@ -1681,6 +1942,78 @@ class Viewer:
 
         """
         self.editor.refresh_scene()
+
+    def on[R](self, interval: int, frames: int | None = None, *, capture: Path | None = None, fps: float | None = None) -> "Callable[[Callable[[int], R]], Callable[[int], R]]":
+        """Decorate a callback that runs on a timer and optionally capture its frames.
+
+        Each callback receives a zero-based frame number. The timer starts when
+        the Viewer opens, or immediately if it is already visible. Recording
+        captures the viewport and overlays after each callback and saves the MP4
+        when the timer ends or the window closes. Keep the viewport size fixed
+        during recording.
+
+        Parameters
+        ----------
+        interval
+            The positive timer interval in milliseconds.
+        frames
+            The maximum number of calls, or None to run until the Viewer closes.
+        capture
+            An optional MP4 destination. Append the MP4 suffix if omitted.
+        fps
+            The optional playback frame rate for capture. Defaults to 1000 divided
+            by the timer interval.
+
+        Returns
+        -------
+        Callable[[Callable[[int], R]], Callable[[int], R]]
+            A decorator that registers the callback and returns it unchanged.
+
+        Examples
+        --------
+        Register the callback before showing the window. Recording needs FFmpeg
+        with libx264.
+
+        >>> @viewer.on(interval=40, frames=50, capture=Path("orbit.mp4"))  # doctest: +SKIP
+        ... def update(frame):
+        ...     viewer.set_camera_settings(move.sample(frame / 25))
+        >>> viewer.show()  # doctest: +SKIP
+
+        """
+        if interval <= 0 or (frames is not None and frames <= 0):
+            raise ValueError("Timer interval and frame count must be positive.")
+        if fps is not None and (capture is None or not isfinite(fps) or fps <= 0):
+            raise ValueError("A playback frame rate must be positive and requires a capture destination.")
+        if capture is not None and capture.suffix and capture.suffix.lower() != ".mp4":
+            raise ValueError("A timed capture uses an .mp4 file.")
+        destination = capture.with_suffix(".mp4") if capture is not None and not capture.suffix else capture
+        rate = 1000 / interval if fps is None else fps
+
+        from .desktop.viewer_timer import ViewerTimer
+
+        def register(callback: "Callable[[int], R]") -> "Callable[[int], R]":
+            """Set up a timer for one function and keep the original callable.
+
+            Parameters
+            ----------
+            callback
+                The function receiving the zero-based frame number.
+
+            Returns
+            -------
+            Callable[[int], R]
+                The registered function.
+
+            Examples
+            --------
+            >>> decorator = viewer.on(interval=1000, frames=3)  # doctest: +SKIP
+            >>> decorator(print) is print  # doctest: +SKIP
+
+            """
+            ViewerTimer(self, interval, callback, frames, destination, rate)
+            return callback
+
+        return register
 
     def show(self) -> None:
         """Show the window and run Qt when the caller has no active event loop.

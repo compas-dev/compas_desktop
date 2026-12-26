@@ -489,6 +489,32 @@ class Camera:
         (4, 4)
 
         """
+        view, projection = self.matrices(width, height)
+        return (projection @ view).astype(np.float32)
+
+    def matrices(self, width: int, height: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the camera view and OpenGL projection as separate matrices.
+
+        Parameters
+        ----------
+        width
+            The viewport width in logical pixels.
+        height
+            The viewport height in logical pixels.
+
+        Returns
+        -------
+        tuple[NDArray[np.float64], NDArray[np.float64]]
+            The world-to-camera and camera-to-clip transforms, in that order.
+
+        Examples
+        --------
+        >>> camera = Camera(View.TOP)
+        >>> view, projection = camera.matrices(800, 600)
+        >>> np.allclose(projection @ view, camera.matrix(800, 600))
+        True
+
+        """
         right, up, back = self._axes()
         perspective = self.view == View.PERSPECTIVE
         depth = self.distance if perspective else self.radius * 3.6
@@ -501,7 +527,7 @@ class Camera:
         side = top * max(1, width) / max(1, height)
         near, far = self._depth_range(back, depth, perspective)
         projection = projection_matrix(side, top, near, far, focus_distance=depth if perspective else None)
-        return (projection @ view).astype(np.float32)
+        return view, projection
 
     def _axes(self) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
         """Calculate the camera's right, up, and back directions in world coordinates.

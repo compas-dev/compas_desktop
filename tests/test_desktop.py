@@ -1,9 +1,13 @@
 """Exercise the bare, bundled, and app-owned layouts through the desktop host."""
 
+import sys
 from dataclasses import replace
 from json import dumps
 from json import loads
 from math import pi
+from pathlib import Path
+from shutil import which
+from subprocess import check_output
 from threading import Event
 from unittest.mock import patch
 from xml.etree.ElementTree import parse
@@ -48,6 +52,7 @@ from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QPlainTextEdit
 from PySide6.QtWidgets import QPushButton
 from PySide6.QtWidgets import QScrollArea
+from PySide6.QtWidgets import QSlider
 from PySide6.QtWidgets import QSpinBox
 from PySide6.QtWidgets import QSplitter
 from PySide6.QtWidgets import QStyle
@@ -131,6 +136,7 @@ from compas.scene import TextAnnotation
 from compas.scene import VectorObject
 from compas.scene import VolMeshObject
 from compas.scene import register_scene_operation
+from compas_desktop import CameraMove
 from compas_desktop import CutMode
 from compas_desktop import CuttingPlane
 from compas_desktop import GridSettings
@@ -3644,6 +3650,38 @@ def _menu_action(viewer, *path):
     return next(action for action in menu.actions() if action.text() == path[-1])
 
 
+def test_viewer_timers_start_on_show_and_keep_independent_frame_counts():
+    """Run separate callbacks at their own cadence and stop them with the Viewer."""
+    viewer = Viewer(SceneDocument(Scene()))
+    first, second = [], []
+
+    def once(frame):
+        first.append(frame)
+
+    assert viewer.on(interval=5, frames=3)(once) is once
+
+    @viewer.on(interval=8)
+    def repeat(frame):
+        second.append(frame)
+
+    try:
+        QTest.qWait(20)
+        assert not first and not second
+        viewer.window.show()
+        for _ in range(50):
+            if first == [0, 1, 2] and len(second) >= 3:
+                break
+            QTest.qWait(10)
+        assert first == [0, 1, 2]
+        assert len(second) >= 3 and second == list(range(len(second)))
+        viewer.window.close()
+        previous = len(second)
+        QTest.qWait(30)
+        assert len(second) == previous
+    finally:
+        viewer.window.close()
+
+
 def test_python_console_toggles_below_viewport_and_keeps_sidebar_full_height(application):
     """Keep the live Python session and the dock layout through hide and reopen."""
     scene = Scene()
@@ -3865,6 +3903,53 @@ def test_native_mesh_colormap_scale_tracks_rendered_faces_without_intercepting_i
         assert viewer.editor.undo() and legend.isVisible()
         assert viewer.set_mesh_colormap_legend(occurrence, False) and legend.isHidden()
         assert viewer.editor.undo() and legend.isVisible()
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("backend", ["opengl", "pygfx"])
+def test_native_save_screenshot_from_file_menu_includes_viewport_overlays(application, monkeypatch, tmp_path, backend):
+    """Capture a pending mesh color change and the legend in a viewport-sized PNG."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop.")
+    if backend == "pygfx":
+        pytest.importorskip("pygfx")
+
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
+    occurrence = scene.add(mesh, color=Color.red(), show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(backend=backend, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    window = viewer.window
+    destination = tmp_path / "viewport.png"
+
+    def choose_destination(dialog):
+        assert dialog.windowTitle() == "Save Screenshot"
+        assert dialog.defaultSuffix() == "png"
+        return QDialog.DialogCode.Accepted
+
+    try:
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        viewport = viewer._viewport
+        blue = Color.blue()
+        viewer.color_mesh_vertices(occurrence, "x", colormap=ColorMap.from_two_colors(blue, blue), show_legend=True)
+        monkeypatch.setattr(QFileDialog, "exec", choose_destination)
+        monkeypatch.setattr(QFileDialog, "selectedFiles", lambda _: [str(destination)])
+        errors = []
+        monkeypatch.setattr(QMessageBox, "critical", lambda *args: errors.append(args[-1]))
+        _menu_action(viewer, "File", "Save Screenshot…").trigger()
+        assert not errors
+
+        image = QImage(str(destination))
+        assert not image.isNull()
+        ratio = viewport.devicePixelRatioF()
+        assert (image.width(), image.height()) == (round(viewport.width() * ratio), round(viewport.height() * ratio))
+        assert image.pixelColor(image.width() // 2, image.height() // 2).getRgb()[:3] == blue.rgb255
+        legend = window.findChild(QWidget, "viewport.meshColorScale")
+        center = legend.geometry().center()
+        assert image.pixelColor(round(center.x() * ratio), round(center.y() * ratio)).getRgb()[:3] == blue.rgb255
+        assert viewer.document_path is None and len(viewer.editor.history) == 1
     finally:
         window.close()
 
@@ -5421,6 +5506,238 @@ def test_camera_position_dialog_applies_distinct_position_and_target(monkeypatch
         assert settings.target == (1, 2, 3)
         assert settings.field_of_view == initial.field_of_view
         assert not viewer.has_unsaved_changes
+    finally:
+        viewer.window.close()
+
+
+def test_camera_move_dialog_scrubs_and_restores_the_original_camera(monkeypatch):
+    viewer = Viewer(SceneDocument(Scene()))
+    try:
+        _menu_action(viewer, "View", "Camera Move…")
+        viewer.set_camera_position((5, 0, 3), (0, 0, 0))
+        assert viewer.save_view("West")
+        viewer.set_camera_position((0, 5, 3), (2, 0, 0))
+        assert viewer.save_view("East")
+        viewer.set_camera_position((-4, -4, 3), (0, 0, 0))
+        original = viewer.camera_settings
+        history = viewer.editor.history
+        move = CameraMove(viewer.saved_views["West"], viewer.saved_views["East"], 2)
+
+        def preview(dialog):
+            position = dialog.findChild(QSlider, "cameraMove.position")
+            position.setValue(500)
+            assert viewer.camera_settings.target == move.sample(1).target
+            assert viewer.camera_settings.yaw == pytest.approx(move.sample(1).yaw)
+            dialog.findChild(QPushButton, "cameraMove.play").click()
+            assert dialog.findChild(QTimer).isActive()
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(QDialog, "exec", preview)
+        _menu_action(viewer, "View", "Camera Move…").trigger()
+        assert viewer.camera_settings == original
+        assert viewer.editor.history == history
+    finally:
+        viewer.window.close()
+
+
+@pytest.mark.parametrize("video", (False, True), ids=("png", "mp4"))
+def test_camera_move_dialog_fits_export_feedback_for_a_long_path(monkeypatch, tmp_path, video):
+    viewer = Viewer(SceneDocument(Scene()))
+    destination = tmp_path / ("camera-move-" * 12) / ("orbit.mp4" if video else "frames")
+    try:
+        assert viewer.save_view("Start")
+        assert viewer.save_view("End")
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(destination), ""))
+        monkeypatch.setattr(QFileDialog, "exec", lambda _: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(QFileDialog, "selectedFiles", lambda _: [str(destination)])
+        exported = []
+
+        def export(move, path, *, fps):
+            exported.append(path)
+            return path
+
+        monkeypatch.setattr(viewer, "export_camera_move_video" if video else "export_camera_move", export)
+
+        def preview(dialog):
+            dialog.show()
+            QApplication.processEvents()
+            initial_width = dialog.width()
+            output = dialog.findChild(QLineEdit, "cameraMove.exportPath")
+            assert output.isHidden()
+            dialog.findChild(QPushButton, "cameraMove.exportVideo" if video else "cameraMove.export").click()
+            QApplication.processEvents()
+
+            message = "MP4 video saved." if video else "PNG frames saved."
+            notice = next(label for label in dialog.findChildren(QLabel) if label.text() == message)
+            assert notice.height() >= notice.heightForWidth(notice.width())
+            assert dialog.width() == initial_width
+            assert dialog.contentsRect().contains(output.geometry())
+            assert output.isVisible() and output.isReadOnly()
+            assert output.text() == str(destination)
+            dialog.hide()
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(QDialog, "exec", preview)
+        _menu_action(viewer, "View", "Camera Move…").trigger()
+        assert exported == [destination]
+    finally:
+        viewer.window.close()
+
+
+@pytest.mark.parametrize("backend", ("opengl", "pygfx"))
+def test_native_camera_move_exports_images_at_the_output_aspect_ratio(application, tmp_path, backend):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs native Qt with OpenGL.")
+    if backend == "pygfx":
+        pytest.importorskip("pygfx")
+
+    scene = Scene()
+    scene.add(Box(1.0), color=Color.red(), show_edges=False)
+    config = ViewerConfig(viewport=ViewportConfig(backend=backend, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    try:
+        original = viewer.camera_settings
+        move = CameraMove(replace(original, target=(-0.25, 0, 0)), replace(original, target=(0.25, 0, 0)), 1)
+        output = tmp_path / "frames"
+        viewer.export_camera_move(move, output, size=(190, 250), fps=2)
+        paths = sorted(output.glob("*.png"))
+        assert len(paths) == 3
+        centers = []
+        for path in paths:
+            frame = QImage(str(path))
+            assert (frame.width(), frame.height()) == (190, 250)
+            pixels = _pixels(frame).reshape(250, 190, 4)
+            rows, columns = np.where(np.all(pixels[:, :, :3] == (255, 0, 0), axis=2))
+            assert abs(np.ptp(rows) - np.ptp(columns)) <= 2
+            centers.append(columns.mean())
+        assert centers[0] > centers[1] > centers[2]
+        assert viewer.camera_settings == original
+        assert not viewer.editor.history
+        with pytest.raises(FileExistsError):
+            viewer.export_camera_move(move, output, size=(190, 250), fps=2)
+    finally:
+        viewer.window.close()
+
+
+def test_camera_move_video_without_ffmpeg_preserves_destination(monkeypatch, tmp_path):
+    monkeypatch.setattr("compas_desktop.desktop.drawing_video.which", lambda *args, **kwargs: None)
+    viewer = Viewer(SceneDocument(Scene()))
+    destination = tmp_path / "orbit.mp4"
+    destination.write_bytes(b"previous video")
+    try:
+        camera = viewer.camera_settings
+        with pytest.raises(RuntimeError, match="MP4 export needs FFmpeg"):
+            viewer.export_camera_move_video(CameraMove(camera, camera, 1), destination)
+        assert destination.read_bytes() == b"previous video"
+        assert list(tmp_path.iterdir()) == [destination]
+    finally:
+        viewer.window.close()
+
+
+@pytest.mark.parametrize("timed", [False, True])
+@pytest.mark.parametrize("backend", ["opengl", "pygfx"])
+def test_native_capture_animation_includes_scripted_updates_and_overlays(application, tmp_path, backend, timed):
+    """Encode the current viewport after each callback, including its color scale."""
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native Qt desktop.")
+    if backend == "pygfx":
+        pytest.importorskip("pygfx")
+    ffmpeg_folder = str(Path(sys.executable).resolve().parent)
+    ffmpeg = which("ffmpeg") or which("ffmpeg", path=ffmpeg_folder)
+    ffprobe = which("ffprobe") or which("ffprobe", path=ffmpeg_folder)
+    if not ffmpeg or not ffprobe:
+        pytest.skip("This check needs FFmpeg and ffprobe.")
+
+    scene = Scene()
+    mesh = Mesh.from_vertices_and_faces([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2, 3]])
+    occurrence = scene.add(mesh, show_edges=False, show_vertices=False)
+    config = ViewerConfig(viewport=ViewportConfig(backend=backend, initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    colors = (Color.red(), Color.green(), Color.blue())
+    updates = []
+
+    def update(index):
+        updates.append(index)
+        color = colors[index]
+        viewer.color_mesh_vertices(occurrence, "x", colormap=ColorMap.from_two_colors(color, color), show_legend=True)
+
+    try:
+        viewer.window.resize(901, 601)
+        viewer.window.show()
+        assert QTest.qWaitForWindowExposed(viewer.window, 4000)
+        if timed:
+            destination = tmp_path / "animated.mp4"
+            viewer.on(interval=20, frames=3, capture=destination.with_suffix(""), fps=12)(update)
+            for _ in range(100):
+                if destination.is_file():
+                    break
+                QTest.qWait(20)
+        else:
+            destination = viewer.capture_animation(tmp_path / "animated", update, frames=3, fps=12)
+        assert destination == tmp_path / "animated.mp4" and updates == [0, 1, 2]
+        (stream,) = loads(check_output([ffprobe, "-v", "error", "-count_frames", "-show_streams", "-of", "json", str(destination)]))["streams"]
+        width, height = stream["width"], stream["height"]
+        viewport = viewer.window.centralWidget()
+        ratio = viewport.devicePixelRatioF()
+        w, h = round(viewport.width() * ratio), round(viewport.height() * ratio)
+        assert (width, height) == (w + w % 2, h + h % 2)
+        assert stream["codec_name"] == "h264" and stream["r_frame_rate"] == "12/1" and stream["nb_read_frames"] == "3"
+
+        payload = check_output([ffmpeg, "-v", "error", "-i", str(destination), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+        frames = np.frombuffer(payload, dtype=np.uint8).reshape(3, height, width, 3)
+        legend = viewer.window.findChild(QWidget, "viewport.meshColorScale").geometry().center()
+        for pixels in (frames[:, h // 2, w // 2], frames[:, round(legend.y() * ratio), round(legend.x() * ratio)]):
+            np.testing.assert_allclose(pixels, [color.rgb255 for color in colors], atol=8)
+
+        if not timed:
+            previous = destination.read_bytes()
+
+            def fail_on_second_frame(index):
+                if index == 1:
+                    raise RuntimeError("update stopped")
+
+            with pytest.raises(RuntimeError, match="update stopped"):
+                viewer.capture_animation(destination, fail_on_second_frame, frames=2)
+            assert destination.read_bytes() == previous and list(tmp_path.iterdir()) == [destination]
+    finally:
+        viewer.window.close()
+
+
+def test_native_camera_move_video_encodes_at_the_output_size_and_rate(application, tmp_path):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs native Qt with OpenGL.")
+    ffmpeg_folder = str(Path(sys.executable).resolve().parent)
+    ffmpeg = which("ffmpeg") or which("ffmpeg", path=ffmpeg_folder)
+    ffprobe = which("ffprobe") or which("ffprobe", path=ffmpeg_folder)
+    if not ffmpeg or not ffprobe:
+        pytest.skip("This check needs FFmpeg and ffprobe.")
+
+    scene = Scene()
+    scene.add(Box(1.0), color=Color.red(), show_edges=False)
+    config = ViewerConfig(viewport=ViewportConfig(initial_view=View.TOP, initial_render_mode=RenderMode.FLAT, show_grid=False))
+    viewer = Viewer(SceneDocument(scene), config=config)
+    try:
+        original = viewer.camera_settings
+        move = CameraMove(replace(original, target=(-0.25, 0, 0)), replace(original, target=(0.25, 0, 0)), 1)
+        output = viewer.export_camera_move_video(move, tmp_path / "orbit", size=(190, 250), fps=2)
+        assert output == tmp_path / "orbit.mp4"
+        stream_info = check_output([ffprobe, "-v", "error", "-count_frames", "-show_streams", "-of", "json", str(output)])
+        (stream,) = loads(stream_info)["streams"]
+        assert stream["codec_name"] == "h264"
+        assert (stream["width"], stream["height"]) == (190, 250)
+        assert stream["r_frame_rate"] == "2/1"
+        assert stream["nb_read_frames"] == "3"
+
+        raw_video = check_output([ffmpeg, "-v", "error", "-i", str(output), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+        frames = np.frombuffer(raw_video, dtype=np.uint8).reshape(3, 250, 190, 3)
+        centers = []
+        for frame in frames:
+            red = (frame[:, :, 0] > 200) & (frame[:, :, 1] < 60) & (frame[:, :, 2] < 60)
+            rows, columns = np.where(red)
+            assert abs(np.ptp(rows) - np.ptp(columns)) <= 2
+            centers.append(columns.mean())
+        assert centers[0] > centers[1] > centers[2]
+        assert viewer.camera_settings == original
     finally:
         viewer.window.close()
 

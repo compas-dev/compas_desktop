@@ -13,6 +13,10 @@ Work through the six lessons in order. Each script runs on its own from the View
 
 See [Customisation](../customisation/index.md) for application layouts, actions, sidebar panels, and themes.
 
+Run [Camera Move](camera-move.md) to preview, scrub, and export a move between two saved views.
+
+Run [Capture Animation](capture-animation.md) to record a scripted orbit and its viewport overlays as an MP4.
+
 See [PyGfx Trial Viewport](pygfx-viewport.md) to try the optional wgpu renderer in the stock window.
 
 ## Geometry examples

@@ -8,12 +8,14 @@ from .config import ViewerConfig
 from .config import ViewportConfig
 from .config import WindowConfig
 from .editor import SceneDocument
+from .interaction import CameraMove
 from .interaction import CameraSettings
 from .interaction import View
 from .theme import ViewportColors
 from .viewer import Viewer
 
 __all__ = [
+    "CameraMove",
     "CameraSettings",
     "CutMode",
     "CuttingPlane",

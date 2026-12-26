@@ -35,7 +35,7 @@ def test_bare_and_standard_layouts_use_the_same_registry():
         "viewer.reset_transformation",
     )
     assert set(layout.toolbar) <= set(view_menu.action_ids())
-    assert file_menu.actions == ("viewer.new", "viewer.open", "viewer.save", "viewer.save_as")
+    assert file_menu.actions == ("viewer.new", "viewer.open", "viewer.save", "viewer.save_as", "viewer.screenshot")
     assert edit_menu.actions[-4:] == (None, "viewer.show_selected", "viewer.hide_selected", "viewer.show_all")
     assert data_menu.actions[:5] == ("viewer.export_data", "viewer.export_selected_data", "viewer.import_data", "viewer.add_selected_data_to_scene", None)
     assert [item.title for item in data_menu.actions if isinstance(item, Menu)] == ["Add Primitive", "Add Curve", "Add Surface", "Add Shape", "Add Other Geometry"]

@@ -150,6 +150,8 @@ The cutting plane list is transient presentation state on the `ScenePresenter`. 
 
 Plane exports request an independent drawing for the selected cut from the presenter, using the current visibility and isolation. The section SVG writer projects the outline batches into plane coordinates. Clip image export uses the plane-aligned projection and the desktop OpenGL renderer with an offscreen framebuffer and its own context. Export leaves the interactive camera and cut list available for inspection.
 
+`CameraMove` samples two saved camera settings on a shared time axis. The camera move dialog previews the sample on the active viewport. PNG and MP4 export sample the same move at fixed frame intervals and compute each projection at the requested output size. The offscreen renderer shares the context, framebuffer, and scene uploads across the sequence. MP4 export streams frames to FFmpeg and publishes the file after encoding completes.
+
 ## Baseline and review point
 
 The bare Viewer, standard window, and [custom layouts](../customisation/window-layouts.md) share the same viewport behavior.

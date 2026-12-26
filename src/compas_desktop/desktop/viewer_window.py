@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtGui import QKeySequence
 from PySide6.QtGui import QShortcut
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QMainWindow
@@ -74,6 +75,8 @@ class ViewerWindow(QMainWindow):
     isolation_changed = Signal()
     render_mode_changed = Signal()
     cut_plane_changed = Signal()
+    shown = Signal()
+    closing = Signal()
 
     def __init__(self, viewport: "Viewport | PyGfxViewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
         """Host the viewport and allow Escape to clear measurements across the window.
@@ -375,13 +378,29 @@ class ViewerWindow(QMainWindow):
         for action, source in self._action_icons:
             action.setIcon(svg_icon(source, theme.text))
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        """Release viewport resources before Qt closes the window.
+    def showEvent(self, event: QShowEvent) -> None:
+        """Notify Viewer timers when Qt shows the window.
 
         Parameters
         ----------
         event
-            The event supplied by Qt.
+            The show event provided by Qt.
+
+        Examples
+        --------
+        >>> window.show()  # doctest: +SKIP
+
+        """
+        super().showEvent(event)
+        self.shown.emit()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Finish Viewer timers and release viewport resources before closing.
+
+        Parameters
+        ----------
+        event
+            The close event provided by Qt.
 
         Examples
         --------
@@ -390,5 +409,6 @@ class ViewerWindow(QMainWindow):
         >>> window.close()  # doctest: +SKIP
 
         """
+        self.closing.emit()
         self._viewport.release_renderer()
         super().closeEvent(event)

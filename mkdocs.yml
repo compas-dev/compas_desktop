@@ -122,6 +122,8 @@ nav:
       - Working with Annotations: examples/working-with-annotations.md
       - Documents: examples/documents.md
       - Exports: examples/exports.md
+      - Camera Move: examples/camera-move.md
+      - Capture Animation: examples/capture-animation.md
       - PyGfx Trial Viewport: examples/pygfx-viewport.md
       - Geometry Examples:
           - Mixed Geometry: examples/mixed-geometry.md

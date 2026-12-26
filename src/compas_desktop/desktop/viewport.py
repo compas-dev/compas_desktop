@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
     from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QImage
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtGui import QResizeEvent
@@ -591,6 +592,23 @@ class _ViewportInteraction(_WidgetBase):
             self._guides = self._grid_vertices()
             self._upload_pending = True
         self._camera_changed()
+
+    def capture_image(self) -> "QImage":
+        """Capture the viewport and its visible Qt overlays at device resolution.
+
+        Returns
+        -------
+        QImage
+            The composited viewport image.
+
+        Examples
+        --------
+        After showing the Viewer window, capture the current viewport.
+
+        >>> image = viewport.capture_image()  # doctest: +SKIP
+
+        """
+        return self.grab().toImage()
 
     def set_mesh_color_scale(self, name: str, applied: "MeshColorMap | None") -> None:
         """Show or hide a color scale above the rendered viewport.

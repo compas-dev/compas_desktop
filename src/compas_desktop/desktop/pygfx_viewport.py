@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
     from pygfx import Geometry  # pyright: ignore[reportMissingImports]
+    from PySide6.QtGui import QImage
     from PySide6.QtGui import QPaintEvent
     from PySide6.QtGui import QShowEvent
 
@@ -177,6 +178,25 @@ class PyGfxViewport(_ViewportInteraction, QWidget):
         """
         components = tuple(replace(batch, arrowhead=False) if batch.arrowhead else batch for batch in drawing.components)
         super().set_drawing(replace(drawing, components=components, splats=()), changed_placements=changed_placements)
+
+    def capture_image(self) -> "QImage":
+        """Render the pending PyGfx frame before capturing the viewport and overlays.
+
+        Returns
+        -------
+        QImage
+            The composited viewport image.
+
+        Examples
+        --------
+        After showing the PyGfx Viewer, capture the current view.
+
+        >>> image = viewport.capture_image()  # doctest: +SKIP
+
+        """
+        if self._canvas is not None:
+            self._canvas.force_draw()
+        return super().capture_image()
 
     def _request_frame(self) -> None:
         """Schedule an on-demand GPU frame through rendercanvas.
