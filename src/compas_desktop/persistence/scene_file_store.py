@@ -39,8 +39,8 @@ class SceneFileStore:
     Parameters
     ----------
     brep_backend
-        Receiving BRep codec key for JSON loads. Defaults to the installed Open CASCADE codec.
-        Pass `None` to inherit the active Core JSON context.
+        Receiving BRep codec key for JSON loads. The default `None` uses Core's
+        active JSON context and reader priority.
 
     Examples
     --------
@@ -57,7 +57,7 @@ class SceneFileStore:
 
     suffix = ".compasscene"
 
-    def __init__(self, *, brep_backend: str | None = "occ") -> None:
+    def __init__(self, *, brep_backend: str | None = None) -> None:
         """Configure the receiving backend for BRep items in archives.
 
         Parameters
