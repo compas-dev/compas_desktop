@@ -5,7 +5,6 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QLineEdit
 from PySide6.QtWidgets import QTabWidget
@@ -28,6 +27,40 @@ if TYPE_CHECKING:
 
     from ..editor.annotation_commands import AnnotationGroup
     from ..viewer import Viewer
+
+
+ANNOTATIONS_MENU = Menu(
+    "Annotations",
+    (
+        "annotations.open",
+        "annotations.add_text",
+        "annotations.add_arrow",
+        "annotations.add_fixed",
+        "annotations.add_associative",
+        None,
+        "annotations.settings",
+        "annotations.rename",
+        "annotations.show",
+        "annotations.hide",
+        "annotations.delete",
+        None,
+        "annotations.select_all",
+        "annotations.clear_selection",
+        Menu(
+            "Groups",
+            (
+                "annotations.group",
+                "annotations.move_to_group",
+                "annotations.remove_from_group",
+                "annotations.ungroup",
+                None,
+                "annotations.expand_groups",
+                "annotations.collapse_groups",
+            ),
+        ),
+    ),
+)
+"""The standard Annotations menu."""
 
 
 def register_annotation_actions(registry: ExtensionRegistry) -> Menu:
@@ -89,37 +122,7 @@ def register_annotation_actions(registry: ExtensionRegistry) -> Menu:
     )
     for action in actions:
         registry.add_action(action)
-    return Menu(
-        "Annotations",
-        (
-            "annotations.open",
-            "annotations.add_text",
-            "annotations.add_arrow",
-            "annotations.add_fixed",
-            "annotations.add_associative",
-            None,
-            "annotations.settings",
-            "annotations.rename",
-            "annotations.show",
-            "annotations.hide",
-            "annotations.delete",
-            None,
-            "annotations.select_all",
-            "annotations.clear_selection",
-            Menu(
-                "Groups",
-                (
-                    "annotations.group",
-                    "annotations.move_to_group",
-                    "annotations.remove_from_group",
-                    "annotations.ungroup",
-                    None,
-                    "annotations.expand_groups",
-                    "annotations.collapse_groups",
-                ),
-            ),
-        ),
-    )
+    return ANNOTATIONS_MENU
 
 
 def _show_tab(viewer: "Viewer", *, edit: bool = False) -> QWidget | None:
@@ -142,13 +145,13 @@ def _show_tab(viewer: "Viewer", *, edit: bool = False) -> QWidget | None:
     >>> viewer.run_action("annotations.settings")  # doctest: +SKIP
 
     """
-    dock = viewer.window.findChild(QDockWidget, "viewer.scene")
+    dock = viewer.window.panel_dock("viewer.scene")
     if dock is None:
         return None
     tabs = dock.findChild(QTabWidget, "viewerSidebarTabs")
     panel = tabs.findChild(QWidget, "viewerAnnotations") if tabs is not None else None
     if tabs is not None and panel is not None:
-        dock.show()
+        viewer.window.show_panel("viewer.scene")
         tabs.setCurrentWidget(panel)
         if edit:
             name = panel.findChild(QLineEdit, "annotation.name")

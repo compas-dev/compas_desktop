@@ -4,7 +4,6 @@ from dataclasses import replace
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractSpinBox
 from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QComboBox
 from PySide6.QtWidgets import QDoubleSpinBox
@@ -80,8 +79,8 @@ class CutPlaneSettings(QWidget):
             field.setDecimals(6)
             field.setRange(-1.0, 1.0)
             field.setSingleStep(0.1)
-            field.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-            field.setMinimumWidth(max(64, field.fontMetrics().horizontalAdvance("-1.000000") + 8))
+            # Leave room for the sign, editor padding, and native step buttons.
+            field.setMinimumWidth(max(64, field.fontMetrics().horizontalAdvance("-1.000000") + 22))
             field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             field.valueChanged.connect(self.edited)
             axis_layout = QVBoxLayout()

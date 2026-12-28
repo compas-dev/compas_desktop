@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QLineEdit
@@ -29,6 +28,8 @@ from .object_settings import ObjectSettings
 from .transformation_settings import TransformationSettings
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QDockWidget
+
     from ..viewer import Viewer
 
 _EXPORT_FORMATS = {
@@ -62,13 +63,15 @@ def register_scene_creation_action(registry: ExtensionRegistry) -> str:
     return action.id
 
 
-def register_scene_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
+def register_scene_actions(registry: ExtensionRegistry, *, include_insertion: bool = True) -> tuple[str, ...]:
     """Register scene operations and return their IDs in menu order.
 
     Parameters
     ----------
     registry
         The registry for the current Viewer.
+    include_insertion
+        Offer insertion of groups and document items into the active scene.
 
     Returns
     -------
@@ -81,24 +84,31 @@ def register_scene_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     ('viewer.export_scene', 'viewer.export_selected', 'viewer.add_group', 'viewer.add_object')
 
     """
-    actions = (
+    actions = [
         Action("viewer.export_scene", "Export…", partial(_export, selected=False)),
         Action("viewer.export_selected", "Export Selected…", partial(_export, selected=True), enabled=lambda viewer: bool(viewer.selected_object_guids)),
-        Action("viewer.add_group", "Add Group…", _add_group),
-        Action("viewer.add_object", "Add Object…", _add_object, enabled=lambda viewer: bool(viewer.editor.document.item_store)),
-    )
+    ]
+    if include_insertion:
+        actions.extend(
+            (
+                Action("viewer.add_group", "Add Group…", _add_group),
+                Action("viewer.add_object", "Add Object…", _add_object, enabled=lambda viewer: bool(viewer.editor.document.item_store)),
+            )
+        )
     for action in actions:
         registry.add_action(action)
     return tuple(action.id for action in actions)
 
 
-def register_scene_sidebar_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
+def register_scene_sidebar_actions(registry: ExtensionRegistry, *, allow_reparenting: bool = True) -> tuple[str, ...]:
     """Register menu access to scene tree and Object Settings commands.
 
     Parameters
     ----------
     registry
         The registry for a layout with the stock Scene sidebar.
+    allow_reparenting
+        Allow the move command to change the scene hierarchy.
 
     Returns
     -------
@@ -113,7 +123,12 @@ def register_scene_sidebar_actions(registry: ExtensionRegistry) -> tuple[str, ..
     """
     actions = (
         Action("viewer.rename_object", "Rename Selected…", _rename_selected, enabled=lambda viewer: len(viewer.selected_object_guids) == 1),
-        Action("viewer.move_selected_objects", "Move Selected…", _move_selected, enabled=lambda viewer: bool(viewer.selected_object_guids)),
+        Action(
+            "viewer.move_selected_objects",
+            "Move Selected…",
+            lambda viewer: _move_selected(viewer) if allow_reparenting else None,
+            enabled=lambda viewer: allow_reparenting and bool(viewer.selected_object_guids),
+        ),
         Action("viewer.expand_scene_tree", "Expand All", partial(_set_tree_expanded, True)),
         Action("viewer.collapse_scene_tree", "Collapse All", partial(_set_tree_expanded, False)),
         Action("viewer.object_settings", "Edit Object Settings…", _show_object_settings, enabled=lambda viewer: bool(viewer.selected_object_guids)),
@@ -194,7 +209,7 @@ def _move_selected(viewer: "Viewer") -> None:
         viewer.editor.execute(MoveObjects(selection, parent, gap))
 
 
-def _show_scene_dock(viewer: "Viewer") -> QDockWidget | None:
+def _show_scene_dock(viewer: "Viewer") -> "QDockWidget | None":
     """Reveal the stock Scene tab or standalone Scene panel.
 
     Parameters
@@ -212,11 +227,9 @@ def _show_scene_dock(viewer: "Viewer") -> QDockWidget | None:
     >>> _show_scene_dock(viewer)  # doctest: +SKIP
 
     """
-    dock = viewer.window.findChild(QDockWidget, "viewer.scene")
-    if dock is not None:
-        dock.show()
-        if isinstance(tabs := dock.widget(), QTabWidget):
-            tabs.setCurrentIndex(0)
+    dock = viewer.window.show_panel("viewer.scene")
+    if dock is not None and isinstance(tabs := dock.widget(), QTabWidget):
+        tabs.setCurrentIndex(0)
     return dock
 
 

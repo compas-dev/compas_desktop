@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QDialog
-from PySide6.QtWidgets import QDockWidget
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtWidgets import QMessageBox
@@ -18,15 +17,37 @@ from compas.geometry import Plane
 
 from ..config import CutMode
 from ..config import CuttingPlane
-from ..desktop.theme import settings_field_style
 from ..extensions import Action
 from ..extensions import ExtensionRegistry
+from ..extensions import Menu
 from .cut_plane_panel import CutPlanePanel
 from .cut_plane_settings import CutPlaneSettings
 from .dialogs import dialog_buttons
 
 if TYPE_CHECKING:
     from ..viewer import Viewer
+
+
+CUTTING_PLANES_MENU = Menu(
+    "Cutting Planes",
+    (
+        "viewer.edit_cut_plane",
+        None,
+        "viewer.add_section_plane",
+        "viewer.add_clip_plane",
+        None,
+        "viewer.cut_plane_settings",
+        "viewer.reverse_cut_plane",
+        "viewer.apply_cut_plane",
+        "viewer.remove_cut_plane",
+        "viewer.show_cut_plane",
+        "viewer.hide_cut_plane",
+        "viewer.clear_cut_plane",
+        None,
+        "viewer.export_cut_plane",
+    ),
+)
+"""The standard menu for layouts with the Cutting Planes tab."""
 
 
 def register_cut_plane_actions(registry: ExtensionRegistry, *, include_panel_actions: bool = False) -> tuple[str, ...]:
@@ -98,13 +119,13 @@ def _plane_panel(viewer: "Viewer", *, reveal: bool = False) -> CutPlanePanel | N
     >>> _plane_panel(viewer, reveal=True)  # doctest: +SKIP
 
     """
-    dock = viewer.window.findChild(QDockWidget, "viewer.scene")
+    dock = viewer.window.panel_dock("viewer.scene")
     tabs = dock.findChild(QTabWidget, "viewerSidebarTabs") if dock is not None else None
     if dock is None or tabs is None:
         return None
     panel = tabs.findChild(CutPlanePanel)
     if reveal and panel is not None:
-        dock.show()
+        viewer.window.show_panel("viewer.scene")
         tabs.setCurrentWidget(panel)
     return panel
 
@@ -217,7 +238,6 @@ def _edit_cut_plane(viewer: "Viewer") -> None:
     initial = current or CuttingPlane(Plane((0, 0, 0), (1, 0, 0)), CutMode.CLIP, "Clip")
     dialog = QDialog(viewer.window)
     dialog.setWindowTitle("Cutting Plane")
-    dialog.setStyleSheet(settings_field_style(viewer.viewport_base_theme))
     layout = QVBoxLayout(dialog)
     fields = CutPlaneSettings()
     layout.addWidget(fields)

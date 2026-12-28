@@ -6083,3 +6083,48 @@ def test_native_framing_actions_center_visible_group(application, action):
         assert viewer.selected_object_guid == target.guid
     finally:
         window.close()
+
+
+def test_sidebar_template_example_uses_dock_theme_and_document_history(application, example_viewer_call):
+    from PySide6.QtGui import QPalette
+
+    from compas_desktop.sidebar import SidebarTabs
+    from compas_desktop.sidebar import SidebarTree
+
+    launch = example_viewer_call("customisation/sidebar_template")
+    viewer = Viewer(*launch.args, **launch.kwargs)
+    try:
+        dock = viewer.window.findChild(QDockWidget, "inspection.sidebar")
+        tabs = dock.findChild(SidebarTabs)
+        tree = tabs.findChild(SidebarTree)
+        table = tabs.findChild(QTableWidget)
+        settings = tabs.findChild(QScrollArea)
+        field = settings.findChild(QLineEdit)
+        splitter = tabs.findChild(QSplitter)
+        assert dock.titleBarWidget().maximumHeight() == 0
+        assert [tabs.tabText(index) for index in range(tabs.count())] == ["Objects", "Inventory"]
+        assert not splitter.childrenCollapsible()
+        assert settings.widget().layout().contentsMargins().left() == 8
+        assert table.rowCount() == 3
+
+        assembly = tree.topLevelItem(0)
+        tree.setCurrentItem(assembly.child(1))
+        upright = viewer.scene.object(viewer.selected_object_guid)
+        assert field.text() == upright.name == "Upright"
+        field.setText("Column")
+        field.returnPressed.emit()
+        assert upright.name == "Column"
+        assert table.item(2, 0).text() == "Column"
+        assert viewer.editor.undo()
+        assert field.text() == "Upright"
+
+        for appearance, theme in (("dark", DARK_THEME), ("light", LIGHT_THEME)):
+            viewer.set_appearance(appearance)
+            application.processEvents()
+            assert tree.palette().color(QPalette.ColorRole.Text) == QColor(theme.text)
+            assert dock.palette().color(QPalette.ColorRole.Window) == QColor(theme.window)
+            for widget in (tree, table, table.horizontalHeader(), field, tabs.tabBar()):
+                widget.ensurePolished()
+                assert widget.font().pointSizeF() == viewer.window.font().pointSizeF()
+    finally:
+        viewer.window.close()

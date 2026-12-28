@@ -2,6 +2,25 @@
 
 A [Panel][compas_desktop.extensions.Panel] is a factory that receives the Viewer and returns a Qt widget. Register the factory once and let the Viewer call it when the layout mounts that panel. The window manages the resulting dock.
 
+## Use the sidebar template
+
+The [sidebar templates][compas_desktop.sidebar] provide a common starting point for application panels.
+
+| Use | Component |
+| --- | --- |
+| Several pages in one sidebar | `SidebarTabs` |
+| A hierarchy with themed disclosure arrows | `SidebarTree` |
+| A browser above a resizable focus pane | `sidebar_splitter(browser, focus)` |
+| Standard padding for labels, controls, or groups | `sidebar_layout(widget)` |
+| A scrollable field or settings area | `sidebar_scroll(content)` |
+
+Tables, lists, buttons, input fields, and groups use the Desktop theme and a
+shared window font size when you place ordinary Qt widgets in a dock. Pass
+`show_title=False` to `Panel` so its own heading or tabs can sit directly
+against the top of the dock.
+The [runnable sidebar template](../examples/customisation/sidebar-template.md)
+combines these pieces and shows how to follow Viewer selection and edit history.
+
 ## Switch between sidebars
 
 Set `left_sidebar_panels=("app.summary", "app.inventory")` on

@@ -2,6 +2,7 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
+from PySide6.QtGui import QFont
 from PySide6.QtGui import QPalette
 
 from ..theme import DARK_THEME
@@ -104,13 +105,15 @@ def dock_separator_style(theme: Theme) -> str:
     """
 
 
-def sidebar_style(theme: Theme) -> str:
+def sidebar_style(theme: Theme, font: QFont) -> str:
     """Paint the sidebar tabs, settings surfaces, and editing controls.
 
     Parameters
     ----------
     theme
         The resolved Viewer theme.
+    font
+        The window font whose size is shared across sidebar controls.
 
     Returns
     -------
@@ -119,10 +122,12 @@ def sidebar_style(theme: Theme) -> str:
 
     Examples
     --------
-    >>> "QLineEdit:focus" in sidebar_style(LIGHT_THEME)
+    >>> "QLineEdit:focus" in sidebar_style(LIGHT_THEME, QFont("Sans Serif", 12))
     True
 
     """
+    # Native Qt styles can use different default sizes for lists and trees.
+    font_size = f"{font.pixelSize()}px" if font.pixelSize() > 0 else f"{font.pointSizeF():g}pt"
     return f"""
         QDockWidget {{
             background-color: {theme.window};
@@ -133,31 +138,37 @@ def sidebar_style(theme: Theme) -> str:
         }}
         QDockWidget QWidget {{
             color: {theme.text};
+            font-size: {font_size};
         }}
         QDockWidget > QWidget, QWidget#viewerAnnotations, QWidget#viewerCuttingPlanes,
         QScrollArea, QComboBox {{
             background-color: {theme.panel};
         }}
-        QScrollArea#viewerSettingsScroll, QWidget#viewerSettingsCanvas,
-        QWidget#viewerObjectSettings, QWidget#viewerAnnotationSettings, QTextBrowser#viewerDataDetails {{
+        QWidget[sidebarSettings="true"], QWidget#viewerObjectSettings,
+        QWidget#viewerAnnotationSettings, QTextBrowser#viewerDataDetails {{
             background-color: {theme.sidebar_settings or theme.panel};
         }}
-        QTabWidget#viewerSidebarTabs {{
+        QTabWidget[sidebarTabs="true"], QTabWidget[sidebarTabs="true"] QTabBar {{
             background-color: {theme.window};
         }}
-        QTabWidget#viewerSidebarTabs::pane {{
+        QTabWidget[sidebarTabs="true"]::pane {{
             border: 0;
             background-color: {theme.panel};
         }}
-        QTabWidget#viewerSidebarTabs QTabBar::tab {{
+        QTabWidget[sidebarTabs="true"] QTabBar::tab {{
             background: {theme.window};
             color: {theme.text};
             border-bottom: 2px solid {theme.divider};
             padding: 6px 8px;
         }}
-        QTabWidget#viewerSidebarTabs QTabBar::tab:selected {{
+        QTabWidget[sidebarTabs="true"] QTabBar::tab:selected {{
             background: {theme.panel};
             border-bottom-color: {theme.accent};
+        }}
+        QTabWidget[sidebarTabs="true"] QTabBar QToolButton {{
+            background-color: {theme.window};
+            color: {theme.text};
+            border: 0;
         }}
         {table_style(theme)}
         {button_style(theme)}
@@ -174,12 +185,13 @@ def sidebar_style(theme: Theme) -> str:
         QSplitter::handle:hover {{
             background-color: {theme.accent};
         }}
-        {settings_field_style(theme)}
-        QTreeView {{
+        QTreeView, QListView {{
             background-color: {theme.sidebar_tree or theme.panel};
+            color: {theme.text};
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
+        {settings_field_style(theme)}
         QGroupBox {{
             background-color: {theme.sidebar_group or theme.panel};
             border: 1px solid {theme.divider};

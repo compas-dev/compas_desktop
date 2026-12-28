@@ -6,23 +6,21 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtCore import Qt
 from PySide6.QtCore import Slot
-from PySide6.QtWidgets import QFrame
 from PySide6.QtWidgets import QHeaderView
 from PySide6.QtWidgets import QMenu
-from PySide6.QtWidgets import QScrollArea
-from PySide6.QtWidgets import QSizePolicy
-from PySide6.QtWidgets import QSplitter
 from PySide6.QtWidgets import QTreeWidgetItem
-from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
 
 from compas.scene import ArrowAnnotation
 from compas.scene import DistanceDimension
 from compas.scene.exceptions import SceneItemNotBoundError
 
-from ..desktop.sidebar_tree import SidebarTree
 from ..editor.annotation_commands import SetAnnotationGroups
 from ..editor.annotation_commands import SetAnnotationPresentation
+from ..sidebar import SidebarTree
+from ..sidebar import sidebar_layout
+from ..sidebar import sidebar_scroll
+from ..sidebar import sidebar_splitter
 from .annotation_actions import group_selected_annotations
 from .annotation_actions import move_selected_annotations
 from .annotation_actions import ungroup_selected_annotations
@@ -89,26 +87,17 @@ class AnnotationPanel(QWidget):
         self._tree.itemChanged.connect(self._rename)
         self._tree.itemSelectionChanged.connect(self._publish_selection)
         viewer.annotation_selection_changed.connect(self._sync_selection)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._splitter = QSplitter(Qt.Orientation.Vertical)
-        self._splitter.setObjectName("viewerAnnotationSplitter")
-        self._splitter.setChildrenCollapsible(False)
-        self._split_initialized = False
-        self._splitter.addWidget(self._tree)
-        settings = QScrollArea()
-        settings.setObjectName("viewerSettingsScroll")
-        settings.setFrameShape(QFrame.Shape.NoFrame)
-        settings.setWidgetResizable(True)
-        settings.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        layout = sidebar_layout(self, inset=0)
         canvas = QWidget()
         canvas.setObjectName("viewerSettingsCanvas")
-        canvas_layout = QVBoxLayout(canvas)
-        canvas_layout.setContentsMargins(8, 8, 8, 8)
+        canvas_layout = sidebar_layout(canvas)
         canvas_layout.addWidget(AnnotationSettings(viewer))
         canvas_layout.addStretch()
-        settings.setWidget(canvas)
-        self._splitter.addWidget(settings)
+        settings = sidebar_scroll(canvas)
+        settings.setObjectName("viewerSettingsScroll")
+        self._splitter = sidebar_splitter(self._tree, settings)
+        self._splitter.setObjectName("viewerAnnotationSplitter")
+        self._split_initialized = False
         layout.addWidget(self._splitter)
         # The published Core revision used by older Desktop installs has a flat collection.
         if hasattr(viewer.scene, "annotation_groups"):

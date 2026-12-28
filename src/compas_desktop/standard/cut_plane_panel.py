@@ -6,16 +6,12 @@ from uuid import UUID
 
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame
 from PySide6.QtWidgets import QGroupBox
 from PySide6.QtWidgets import QHBoxLayout
 from PySide6.QtWidgets import QHeaderView
 from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QLineEdit
 from PySide6.QtWidgets import QPushButton
-from PySide6.QtWidgets import QScrollArea
-from PySide6.QtWidgets import QSizePolicy
-from PySide6.QtWidgets import QSplitter
 from PySide6.QtWidgets import QTreeWidget
 from PySide6.QtWidgets import QTreeWidgetItem
 from PySide6.QtWidgets import QVBoxLayout
@@ -25,6 +21,9 @@ from compas.geometry import Plane
 
 from ..config import CutMode
 from ..config import CuttingPlane
+from ..sidebar import sidebar_layout
+from ..sidebar import sidebar_scroll
+from ..sidebar import sidebar_splitter
 from .cut_plane_settings import CutPlaneSettings
 
 if TYPE_CHECKING:
@@ -65,13 +64,7 @@ class CutPlanePanel(QWidget):
         self._entries: dict[UUID, CuttingPlane] = {}
         self._rows: dict[UUID, QTreeWidgetItem] = {}
         self.setObjectName("viewerCuttingPlanes")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._splitter = QSplitter(Qt.Orientation.Vertical)
-        self._splitter.setObjectName("viewerCutPlaneSplitter")
-        self._splitter.setChildrenCollapsible(False)
-        self._split_initialized = False
-        layout.addWidget(self._splitter)
+        layout = sidebar_layout(self, inset=0)
 
         self._tree = QTreeWidget()
         self._tree.setObjectName("viewerCutPlaneTree")
@@ -84,17 +77,10 @@ class CutPlanePanel(QWidget):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self._tree.currentItemChanged.connect(self._load_selection)
         self._tree.itemChanged.connect(self._toggle)
-        self._splitter.addWidget(self._tree)
 
-        scroll = QScrollArea()
-        scroll.setObjectName("viewerSettingsScroll")
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidgetResizable(True)
-        scroll.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         canvas = QWidget()
         canvas.setObjectName("viewerSettingsCanvas")
-        canvas_layout = QVBoxLayout(canvas)
-        canvas_layout.setContentsMargins(8, 8, 8, 8)
+        canvas_layout = sidebar_layout(canvas)
         self._empty = QLabel("Select a cutting plane to edit its settings.")
         self._empty.setWordWrap(True)
         canvas_layout.addWidget(self._empty)
@@ -116,8 +102,12 @@ class CutPlanePanel(QWidget):
         canvas_layout.addWidget(self._focus)
         canvas_layout.addWidget(self._footer)
         canvas_layout.addStretch()
-        scroll.setWidget(canvas)
-        self._splitter.addWidget(scroll)
+        scroll = sidebar_scroll(canvas)
+        scroll.setObjectName("viewerSettingsScroll")
+        self._splitter = sidebar_splitter(self._tree, scroll)
+        self._splitter.setObjectName("viewerCutPlaneSplitter")
+        self._split_initialized = False
+        layout.addWidget(self._splitter)
         viewer.cutting_planes_changed.connect(self._refresh)
         self._refresh()
 

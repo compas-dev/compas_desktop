@@ -1,5 +1,6 @@
 """The standard Scene tree and its object settings section."""
 
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -13,23 +14,23 @@ from PySide6.QtCore import Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtWidgets import QComboBox
-from PySide6.QtWidgets import QFrame
-from PySide6.QtWidgets import QScrollArea
 from PySide6.QtWidgets import QSizePolicy
-from PySide6.QtWidgets import QSplitter
 from PySide6.QtWidgets import QTabWidget
 from PySide6.QtWidgets import QTreeWidgetItem
-from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
 
 from compas.scene import Group
 
 from ..assets import icon_resource
 from ..desktop.icons import svg_icon
-from ..desktop.sidebar_tree import SidebarTree
 from ..editor import MoveObjects
 from ..editor import RenameObject
 from ..extensions import Panel
+from ..sidebar import SidebarTabs
+from ..sidebar import SidebarTree
+from ..sidebar import sidebar_layout
+from ..sidebar import sidebar_scroll
+from ..sidebar import sidebar_splitter
 from .annotation_panel import AnnotationPanel
 from .cut_plane_panel import CutPlanePanel
 from .data_panel import DataPanel
@@ -67,13 +68,15 @@ class _SceneTree(SidebarTree):
 
     """
 
-    def __init__(self, viewer: "Viewer") -> None:
+    def __init__(self, viewer: "Viewer", *, allow_reparenting: bool = True) -> None:
         """Create a tree that follows the Viewer scene and selection.
 
         Parameters
         ----------
         viewer
             The Viewer that owns the active document and viewport.
+        allow_reparenting
+            Allow drag and drop to move scene objects.
 
         Examples
         --------
@@ -89,9 +92,10 @@ class _SceneTree(SidebarTree):
         self.setHeaderHidden(True)
         self.setIconSize(QSize(_ICON_SIZE, _ICON_SIZE))
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setDropIndicatorShown(True)
+        if allow_reparenting:
+            self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+            self.setDefaultDropAction(Qt.DropAction.MoveAction)
+            self.setDropIndicatorShown(True)
         self.itemSelectionChanged.connect(self._select)
         self.itemChanged.connect(self._rename)
         viewer.scene_refreshed.connect(self.refresh)
@@ -314,13 +318,15 @@ class _ScenePanel(QWidget):
 
     """
 
-    def __init__(self, viewer: "Viewer") -> None:
+    def __init__(self, viewer: "Viewer", *, allow_reparenting: bool = True) -> None:
         """Create the scene selector and a resizable split for settings.
 
         Parameters
         ----------
         viewer
             The Viewer that owns the active document and viewport.
+        allow_reparenting
+            Allow drag and drop to move scene objects.
 
         Examples
         --------
@@ -329,8 +335,7 @@ class _ScenePanel(QWidget):
         """
         super().__init__()
         self._viewer = viewer
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = sidebar_layout(self, inset=0)
         self._scene_choices: tuple[tuple[UUID, str], ...] = ()
         self._scene_selector = QComboBox()
         self._scene_selector.setObjectName("viewerActiveScene")
@@ -340,23 +345,13 @@ class _ScenePanel(QWidget):
         viewer.scene_refreshed.connect(self._refresh_scene_choices)
         self._refresh_scene_choices()
         layout.addWidget(self._scene_selector)
-        self._splitter = QSplitter(Qt.Orientation.Vertical)
-        self._splitter.setObjectName("viewerSceneSplitter")
-        self._splitter.setChildrenCollapsible(False)
-        self._splitter.addWidget(_SceneTree(viewer))
-
-        settings = QScrollArea()
-        settings.setObjectName("viewerSettingsScroll")
-        settings.setFrameShape(QFrame.Shape.NoFrame)
-        settings.setWidgetResizable(True)
-        settings.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         canvas = QWidget()
         canvas.setObjectName("viewerSettingsCanvas")
-        canvas_layout = QVBoxLayout(canvas)
-        canvas_layout.setContentsMargins(8, 8, 8, 8)
-        canvas_layout.addWidget(ObjectSettings(viewer))
-        settings.setWidget(canvas)
-        self._splitter.addWidget(settings)
+        sidebar_layout(canvas).addWidget(ObjectSettings(viewer))
+        settings = sidebar_scroll(canvas)
+        settings.setObjectName("viewerSettingsScroll")
+        self._splitter = sidebar_splitter(_SceneTree(viewer, allow_reparenting=allow_reparenting), settings)
+        self._splitter.setObjectName("viewerSceneSplitter")
         layout.addWidget(self._splitter)
         self._split_initialized = False
 
@@ -419,32 +414,35 @@ class _ScenePanel(QWidget):
             self._split_initialized = True
 
 
-def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
+def _sidebar_tabs(viewer: "Viewer", *, include_data: bool, allow_reparenting: bool) -> QTabWidget:
     """Build the stock sidebar tabs for scene and viewport controls.
 
     Parameters
     ----------
     viewer
         The Viewer supplying the scene and document item store.
+    include_data
+        Include the document item inventory as a tab.
+    allow_reparenting
+        Allow drag and drop to move scene objects.
 
     Returns
     -------
     QTabWidget
-        The Scene, Data, Annotations, and Cutting Planes pages, with Scene shown initially.
+        The Scene, Annotations, and Cutting Planes pages, with optional Data.
 
     Examples
     --------
-    >>> tabs = _sidebar_tabs(viewer)  # doctest: +SKIP
+    >>> tabs = _sidebar_tabs(viewer, include_data=True, allow_reparenting=True)  # doctest: +SKIP
     >>> tabs.tabText(2)  # doctest: +SKIP
     'Annotations'
 
     """
-    tabs = QTabWidget()
+    tabs = SidebarTabs()
     tabs.setObjectName("viewerSidebarTabs")
-    tabs.setDocumentMode(True)
-    tabs.tabBar().setDrawBase(False)
-    tabs.addTab(_ScenePanel(viewer), "Scene")
-    tabs.addTab(DataPanel(viewer), "Data")
+    tabs.addTab(_ScenePanel(viewer, allow_reparenting=allow_reparenting), "Scene")
+    if include_data:
+        tabs.addTab(DataPanel(viewer), "Data")
     annotations = AnnotationPanel(viewer)
     tabs.addTab(annotations, "Annotations")
     tabs.addTab(CutPlanePanel(viewer), "Cutting Planes")
@@ -452,13 +450,17 @@ def _sidebar_tabs(viewer: "Viewer") -> QTabWidget:
     return tabs
 
 
-def scene_panel(*, include_data: bool = False) -> Panel:
+def scene_panel(*, include_data: bool = False, include_tools: bool = False, allow_reparenting: bool = True) -> Panel:
     """Return the stock Scene panel or the tabbed sidebar.
 
     Parameters
     ----------
     include_data
         Include Data, Annotations, and Cutting Planes beside Scene.
+    include_tools
+        Include Annotations and Cutting Planes beside Scene.
+    allow_reparenting
+        Allow drag and drop to move scene objects.
 
     Returns
     -------
@@ -474,4 +476,6 @@ def scene_panel(*, include_data: bool = False) -> Panel:
     'Scene'
 
     """
-    return Panel("viewer.scene", "Scene", _sidebar_tabs if include_data else _ScenePanel)
+    tabbed = include_data or include_tools
+    factory = partial(_sidebar_tabs, include_data=include_data, allow_reparenting=allow_reparenting) if tabbed else partial(_ScenePanel, allow_reparenting=allow_reparenting)
+    return Panel("viewer.scene", "Scene", factory, show_title=not tabbed, icon=icon_resource("geometry_graph"))

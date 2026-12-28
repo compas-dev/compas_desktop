@@ -136,6 +136,7 @@ nav:
       - Customisation Examples:
           - Bare Viewport: examples/customisation/bare-viewport.md
           - Scene-only Sidebar: examples/customisation/scene-only-sidebar.md
+          - Sidebar Template: examples/customisation/sidebar-template.md
           - Bottom Console: examples/customisation/bottom-console.md
           - Floating Action Buttons: examples/customisation/floating-action-buttons.md
           - Mesh Colormap and Color Scale: examples/customisation/mesh-colormap-and-color-scale.md
@@ -149,6 +150,7 @@ nav:
       - compas_desktop.interaction: reference/compas_desktop.interaction.md
       - compas_desktop.persistence: reference/compas_desktop.persistence.md
       - compas_desktop.rendering: reference/compas_desktop.rendering.md
+      - compas_desktop.sidebar: reference/compas_desktop.sidebar.md
       - compas_desktop.standard: reference/compas_desktop.standard.md
   - Background:
       - Architecture: background/architecture.md

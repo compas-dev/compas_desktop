@@ -22,7 +22,6 @@ from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMainWindow
 from PySide6.QtWidgets import QMenu
 from PySide6.QtWidgets import QMessageBox
-from PySide6.QtWidgets import QTabWidget
 from PySide6.QtWidgets import QToolBar
 from PySide6.QtWidgets import QWidget
 
@@ -364,7 +363,7 @@ class ViewerWindow(QMainWindow):
                 if panel_id in self._switchable_panels or panel_id in ("viewer.scene", "viewer.console"):
                     controls = QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetFloatable
                     dock.setFeatures(dock.features() & ~controls)
-                if not panel.show_title or (panel_id == "viewer.scene" and isinstance(widget, QTabWidget)):
+                if not panel.show_title:
                     title = QWidget(dock)
                     title.setFixedHeight(0)
                     dock.setTitleBarWidget(title)
@@ -524,7 +523,7 @@ class ViewerWindow(QMainWindow):
         separators = dock_separator_style(theme) if self._panels else ""
         self.setStyleSheet(separators + dialog_style(theme))
         palette = window_palette(theme)
-        panel_style = sidebar_style(theme)
+        panel_style = sidebar_style(theme, self.font())
         for dock in self._panels.values():
             if self.dockWidgetArea(dock) in (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea):
                 dock.setPalette(palette)
