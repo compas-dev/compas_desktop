@@ -40,4 +40,4 @@ Set `left_panel="inspection.selection"` on the window layout to display it. Set 
 
 Call the update once when creating the widget. Connect `viewer.selection_changed` to update it when the selected objects change and `viewer.scene_refreshed` to update it after an edit or document replacement. Read `viewer.scene` inside the update callback to follow replacement. For a document item inspector, use `viewer.item_selection_changed` and `viewer.selected_item_guids`.
 
-Use ordinary Qt widget palettes so the panel follows the active [appearance](appearance.md). Parent dialogs to `viewer.window`. Route persistent edits through the [document editor](../reference/compas_desktop.editor.md) so the rest of the window updates and the changes can be undone.
+Use ordinary Qt widget palettes so the panel follows the active [appearance](appearance.md). Parent dialogs to `viewer.window` so they follow the active appearance, including file and color pickers. Route persistent edits through the [document editor](../reference/compas_desktop.editor.md) so the rest of the window updates and the changes can be undone.

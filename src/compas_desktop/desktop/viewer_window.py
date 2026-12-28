@@ -3,6 +3,8 @@
 from functools import partial
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import QEvent
+from PySide6.QtCore import QObject
 from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
 from PySide6.QtCore import Signal
@@ -13,9 +15,13 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtGui import QShortcut
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QColorDialog
+from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QDockWidget
+from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMainWindow
 from PySide6.QtWidgets import QMenu
+from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QTabWidget
 from PySide6.QtWidgets import QToolBar
 from PySide6.QtWidgets import QWidget
@@ -26,6 +32,7 @@ from ..extensions import Sidebar
 from ..extensions import WindowLayout
 from ..theme import Appearance
 from .icons import svg_icon
+from .theme import dialog_style
 from .theme import dock_separator_style
 from .theme import resolve_theme
 from .theme import sidebar_style
@@ -114,6 +121,8 @@ class ViewerWindow(QMainWindow):
         style_hints = QApplication.styleHints()
         self._apply_theme(style_hints.colorScheme())
         style_hints.colorSchemeChanged.connect(self._system_theme_changed)
+        if application := QApplication.instance():
+            application.installEventFilter(self)
 
     @property
     def appearance(self) -> Appearance:
@@ -367,8 +376,8 @@ class ViewerWindow(QMainWindow):
 
         """
         theme = resolve_theme(self._appearance, scheme)
-        if self._panels:
-            self.setStyleSheet(dock_separator_style(theme))
+        separators = dock_separator_style(theme) if self._panels else ""
+        self.setStyleSheet(separators + dialog_style(theme))
         for dock in self._sidebars.values():
             dock.setStyleSheet(sidebar_style(theme))
         if self._toolbar is not None:
@@ -377,6 +386,44 @@ class ViewerWindow(QMainWindow):
         self._viewport.set_theme(theme)
         for action, source in self._action_icons:
             action.setIcon(svg_icon(source, theme.text))
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Prepare viewer-owned dialogs before Qt opens them.
+
+        Parameters
+        ----------
+        watched
+            The object receiving the Qt event.
+        event
+            The event that Qt is about to deliver.
+
+        Returns
+        -------
+        bool
+            Whether Qt should consider the event handled.
+
+        Examples
+        --------
+        A dialog parented to the viewer inherits its appearance when opened.
+
+        >>> QDialog(window).open()  # doctest: +SKIP
+
+        """
+        if event.type() == QEvent.Type.Polish and isinstance(watched, QDialog):
+            owner = watched.parentWidget()
+            while owner is not None and not isinstance(owner, ViewerWindow):
+                owner = owner.parentWidget()
+            if owner is self:
+                watched.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
+                # Native pickers use the system appearance. At polish Qt can
+                # still choose its widget implementation for this dialog.
+                if isinstance(watched, QFileDialog):
+                    watched.setOption(QFileDialog.Option.DontUseNativeDialog)
+                elif isinstance(watched, QColorDialog):
+                    watched.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog)
+                elif isinstance(watched, QMessageBox):
+                    watched.setOption(QMessageBox.Option.DontUseNativeDialog)
+        return super().eventFilter(watched, event)
 
     def showEvent(self, event: QShowEvent) -> None:
         """Notify Viewer timers when Qt shows the window.
@@ -392,6 +439,8 @@ class ViewerWindow(QMainWindow):
 
         """
         super().showEvent(event)
+        if application := QApplication.instance():
+            application.installEventFilter(self)
         self.shown.emit()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -409,6 +458,8 @@ class ViewerWindow(QMainWindow):
         >>> window.close()  # doctest: +SKIP
 
         """
+        if application := QApplication.instance():
+            application.removeEventFilter(self)
         self.closing.emit()
         self._viewport.release_renderer()
         super().closeEvent(event)

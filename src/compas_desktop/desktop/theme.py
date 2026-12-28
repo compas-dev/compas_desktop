@@ -194,18 +194,20 @@ def sidebar_style(theme: Theme) -> str:
     """
 
 
-def button_style(theme: Theme) -> str:
+def button_style(theme: Theme, *, scope: str = "") -> str:
     """Use the Viewer palette for buttons and their interaction states.
 
     Parameters
     ----------
     theme
         The resolved Viewer theme.
+    scope
+        Optional parent selector that limits the rules to its descendants.
 
     Returns
     -------
     str
-        Qt stylesheet rules for buttons in panels and dialogs.
+        {prefix}Qt stylesheet rules for buttons in panels and dialogs.
 
     Examples
     --------
@@ -213,40 +215,43 @@ def button_style(theme: Theme) -> str:
     True
 
     """
+    prefix = f"{scope} " if scope else ""
     return f"""
-        QPushButton {{
+        {prefix}QPushButton {{
             background-color: {theme.sidebar_button or theme.window};
             color: {theme.text};
             border: 1px solid {theme.divider};
             border-radius: 4px;
             padding: 4px 10px;
         }}
-        QPushButton:hover:enabled,
-        QPushButton:focus:enabled {{
+        {prefix}QPushButton:hover:enabled,
+        {prefix}QPushButton:focus:enabled {{
             border-color: {theme.accent};
         }}
-        QPushButton:pressed:enabled {{
+        {prefix}QPushButton:pressed:enabled {{
             background-color: {theme.accent};
             color: {theme.accent_text};
         }}
-        QPushButton:disabled {{
+        {prefix}QPushButton:disabled {{
             color: {theme.divider};
         }}
     """
 
 
-def table_style(theme: Theme) -> str:
+def table_style(theme: Theme, *, scope: str = "") -> str:
     """Apply shared surfaces and selection colors to tables and headers.
 
     Parameters
     ----------
     theme
         The resolved Viewer theme.
+    scope
+        Optional parent selector that limits the rules to its descendants.
 
     Returns
     -------
     str
-        Qt stylesheet rules for tables and item view headers.
+        {prefix}Qt stylesheet rules for tables and item view headers.
 
     Examples
     --------
@@ -254,8 +259,9 @@ def table_style(theme: Theme) -> str:
     True
 
     """
+    prefix = f"{scope} " if scope else ""
     return f"""
-        QTableView {{
+        {prefix}QTableView {{
             background-color: {theme.panel};
             alternate-background-color: {theme.window};
             color: {theme.text};
@@ -263,10 +269,10 @@ def table_style(theme: Theme) -> str:
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
         }}
-        QHeaderView {{
+        {prefix}QHeaderView {{
             background-color: {theme.sidebar_header or theme.window};
         }}
-        QHeaderView::section {{
+        {prefix}QHeaderView::section {{
             background-color: {theme.sidebar_header or theme.window};
             color: {theme.text};
             border: 0;
@@ -275,8 +281,66 @@ def table_style(theme: Theme) -> str:
     """
 
 
-def settings_field_style(theme: Theme) -> str:
+def settings_field_style(theme: Theme, *, scope: str = "") -> str:
     """Use the Viewer palette for settings fields and their dropdown lists.
+
+    Parameters
+    ----------
+    theme
+        The resolved Viewer theme.
+    scope
+        Optional parent selector that limits the rules to its descendants.
+
+    Returns
+    -------
+    str
+        {prefix}Qt stylesheet rules shared by sidebar and dialog fields.
+
+    Examples
+    --------
+    >>> LIGHT_THEME.window in settings_field_style(LIGHT_THEME)
+    True
+
+    """
+    prefix = f"{scope} " if scope else ""
+    return f"""
+        {prefix}QLabel, {prefix}QCheckBox, {prefix}QComboBox {{
+            color: {theme.text};
+        }}
+        {prefix}QComboBox {{
+            combobox-popup: 0;
+        }}
+        {prefix}QComboBox QAbstractItemView {{
+            background-color: {theme.panel};
+            color: {theme.text};
+            selection-background-color: {theme.accent};
+            selection-color: {theme.accent_text};
+            border: 1px solid {theme.divider};
+        }}
+        {prefix}QLineEdit, {prefix}QAbstractSpinBox {{
+            background-color: {theme.window};
+            color: {theme.text};
+            border: 1px solid {theme.divider};
+            border-radius: 4px;
+            padding: 2px 5px;
+        }}
+        {prefix}QLineEdit:focus, {prefix}QAbstractSpinBox:focus {{
+            border-color: {theme.accent};
+        }}
+        {prefix}QAbstractSpinBox {{
+            padding: 2px;
+        }}
+        {prefix}QAbstractSpinBox QLineEdit {{
+            background-color: {theme.window};
+            color: {theme.text};
+            border: 0;
+            padding: 0;
+        }}
+    """
+
+
+def dialog_style(theme: Theme) -> str:
+    """Style dialogs that belong to the Viewer window.
 
     Parameters
     ----------
@@ -286,46 +350,36 @@ def settings_field_style(theme: Theme) -> str:
     Returns
     -------
     str
-        Qt stylesheet rules shared by sidebar and dialog fields.
+        Qt stylesheet rules scoped to dialog surfaces and controls.
 
     Examples
     --------
-    >>> LIGHT_THEME.window in settings_field_style(LIGHT_THEME)
+    >>> "QDialog QPushButton" in dialog_style(DARK_THEME)
     True
 
     """
     return f"""
-        QLabel, QCheckBox, QComboBox {{
+        QDialog {{
+            background-color: {theme.window};
             color: {theme.text};
         }}
-        QComboBox {{
-            combobox-popup: 0;
-        }}
-        QComboBox QAbstractItemView {{
+        QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QAbstractItemView {{
             background-color: {theme.panel};
             color: {theme.text};
             selection-background-color: {theme.accent};
             selection-color: {theme.accent_text};
+        }}
+        QDialog QPlainTextEdit, QDialog QTextEdit {{
             border: 1px solid {theme.divider};
         }}
-        QLineEdit, QAbstractSpinBox {{
-            background-color: {theme.window};
-            color: {theme.text};
-            border: 1px solid {theme.divider};
-            border-radius: 4px;
-            padding: 2px 5px;
+        QDialog QComboBox {{
+            background-color: {theme.panel};
         }}
-        QLineEdit:focus, QAbstractSpinBox:focus {{
+        {settings_field_style(theme, scope="QDialog")}
+        {table_style(theme, scope="QDialog")}
+        {button_style(theme, scope="QDialog")}
+        QDialog QPushButton:default:enabled {{
             border-color: {theme.accent};
-        }}
-        QAbstractSpinBox {{
-            padding: 2px;
-        }}
-        QAbstractSpinBox QLineEdit {{
-            background-color: {theme.window};
-            color: {theme.text};
-            border: 0;
-            padding: 0;
         }}
     """
 

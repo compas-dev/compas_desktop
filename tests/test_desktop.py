@@ -4962,6 +4962,72 @@ def test_native_ghosted_blends_faces_strokes_and_markers_in_depth_order(applicat
         window.close()
 
 
+def test_viewer_dialogs_follow_active_appearance(application, masonry_document):
+    from PySide6.QtWidgets import QVBoxLayout
+
+    viewer = Viewer(masonry_document, config=ViewerConfig(appearance="dark"))
+    window = viewer.window
+    dock = window.findChild(QDockWidget, "viewer.scene")
+    dialog = QDialog(dock.widget())
+    layout = QVBoxLayout(dialog)
+    field = QLineEdit("Text")
+    editor = QPlainTextEdit("Notes")
+    button = QPushButton("Apply")
+    layout.addWidget(field)
+    layout.addWidget(editor)
+    layout.addWidget(button)
+    foreign = QDialog()
+    foreign_color = foreign.palette().color(QPalette.ColorRole.Window)
+    if application.platformName() in {"cocoa", "windows", "xcb"}:
+        window.show()
+    dialog.show()
+    try:
+        for appearance, theme in (("dark", DARK_THEME), ("light", LIGHT_THEME)):
+            viewer.set_appearance(appearance)
+            application.processEvents()
+            assert dialog.grab().toImage().pixelColor(4, 4) == QColor(theme.window)
+            assert field.palette().color(QPalette.ColorRole.Text) == QColor(theme.text)
+            assert editor.viewport().grab().toImage().pixelColor(2, 2) == QColor(theme.panel)
+            assert button.palette().color(QPalette.ColorRole.ButtonText) == QColor(theme.text)
+            assert foreign.palette().color(QPalette.ColorRole.Window) == foreign_color
+            assert not foreign.testAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
+    finally:
+        dialog.close()
+        foreign.close()
+        window.close()
+
+
+def test_native_picker_dialogs_use_viewer_appearance(application, masonry_document):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check verifies the widget dialog is used in place of the operating system picker.")
+
+    viewer = Viewer(masonry_document, config=ViewerConfig(appearance="dark"))
+    window = viewer.window
+    window.show()
+    try:
+        pickers = (
+            (lambda: QFileDialog.getOpenFileName(window, "Open"), QFileDialog.Option.DontUseNativeDialog),
+            (lambda: QColorDialog.getColor(QColor("red"), window, "Color"), QColorDialog.ColorDialogOption.DontUseNativeDialog),
+            (lambda: QMessageBox.warning(window, "Warning", "Review the model"), QMessageBox.Option.DontUseNativeDialog),
+        )
+        for open_dialog, option in pickers:
+            snapshot = []
+
+            def inspect_and_close():
+                dialog = application.activeModalWidget()
+                if dialog is not None:
+                    try:
+                        snapshot.append((dialog.testOption(option), dialog.grab().toImage().pixelColor(4, 4)))
+                    finally:
+                        dialog.reject()
+
+            QTimer.singleShot(0, inspect_and_close)
+            open_dialog()
+            assert snapshot == [(True, QColor(DARK_THEME.window))]
+    finally:
+        window.close()
+
+
 def test_theme_switch_updates_toolbar_and_native_menu_icons(masonry_document):
     viewer = Viewer(masonry_document, config=ViewerConfig(appearance="light"))
     toolbar = viewer.window.findChild(QToolBar)

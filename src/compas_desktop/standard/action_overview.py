@@ -14,10 +14,6 @@ from PySide6.QtWidgets import QTableWidget
 from PySide6.QtWidgets import QTableWidgetItem
 from PySide6.QtWidgets import QVBoxLayout
 
-from ..desktop.theme import button_style
-from ..desktop.theme import settings_field_style
-from ..desktop.theme import table_style
-from ..desktop.theme import window_palette
 from ..extensions import Menu
 
 if TYPE_CHECKING:
@@ -60,14 +56,10 @@ def show_action_overview(viewer: "Viewer", *, registry: "ExtensionRegistry") -> 
     actions = sorted(registry.actions.values(), key=lambda action: action.title.casefold())
     searchable: list[str] = []
     status_cells: list[QTableWidgetItem] = []
-    theme = viewer.viewport_base_theme
     dialog = QDialog(viewer.window)
     dialog.setObjectName("viewerActionOverview")
     dialog.setWindowTitle("All Actions")
     dialog.resize(780, 470)
-    dialog.setPalette(window_palette(theme))
-    dialog.setAutoFillBackground(True)
-    dialog.setStyleSheet(settings_field_style(theme) + table_style(theme) + button_style(theme))
     content = QVBoxLayout(dialog)
 
     search = QLineEdit()

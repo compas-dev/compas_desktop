@@ -17,9 +17,6 @@ from compas.colors import ColorMap
 from compas.scene import MeshObject
 
 from ..desktop.mesh_color_scale import color_ramp
-from ..desktop.theme import button_style
-from ..desktop.theme import settings_field_style
-from ..desktop.theme import window_palette
 from ..mesh_colormap import PALETTE_NAMES
 from ..mesh_colormap import numeric_vertex_attributes
 from ..mesh_colormap import vertex_scalars
@@ -83,13 +80,9 @@ def show_mesh_colormap(viewer: "Viewer") -> None:
         QMessageBox.information(viewer.window, "Mesh Color Map", "This mesh has no finite numeric vertex attributes.")
         return
 
-    theme = viewer.viewport_base_theme
     dialog = QDialog(viewer.window)
     dialog.setObjectName("meshColormapDialog")
     dialog.setWindowTitle("Color Mesh by Vertex Data")
-    dialog.setPalette(window_palette(theme))
-    dialog.setAutoFillBackground(True)
-    dialog.setStyleSheet(settings_field_style(theme) + button_style(theme))
     dialog.resize(400, 0)
     layout = QVBoxLayout(dialog)
     form = QFormLayout()
