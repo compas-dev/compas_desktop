@@ -69,6 +69,10 @@ class Panel:
         The user-facing text for the dock.
     create
         Factory that receives the Viewer and creates the panel widget.
+    show_title
+        Show the dock title bar. Hide it when the panel has its own heading or tabs.
+    icon
+        Optional icon resource for the sidebar switcher.
 
     Examples
     --------
@@ -84,3 +88,5 @@ class Panel:
     id: str
     title: str
     create: Callable[["Viewer"], "QWidget"]
+    show_title: bool = True
+    icon: "Traversable | None" = None

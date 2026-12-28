@@ -10,7 +10,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 
-def svg_icon(source: Traversable, foreground: str, *, size: int = 20, selected_foreground: str | None = None) -> QIcon:
+def svg_icon(source: Traversable, foreground: str, *, size: int = 20, selected_foreground: str | None = None, checked_foreground: str | None = None) -> QIcon:
     """Render an SVG icon in the requested colors and logical size.
 
     SVGs using `currentColor` are symbolic. Native menus can tint them
@@ -26,6 +26,8 @@ def svg_icon(source: Traversable, foreground: str, *, size: int = 20, selected_f
         The logical width and height of the icon.
     selected_foreground
         The optional display color for selected items.
+    checked_foreground
+        The optional display color for the checked state of a button.
 
     Returns
     -------
@@ -42,11 +44,13 @@ def svg_icon(source: Traversable, foreground: str, *, size: int = 20, selected_f
     """
     data = source.read_bytes()
     symbolic = b"currentColor" in data
-    modes = [(QIcon.Mode.Normal, foreground)]
+    states = [(QIcon.Mode.Normal, QIcon.State.Off, foreground)]
     if selected_foreground is not None:
-        modes.append((QIcon.Mode.Selected, selected_foreground))
+        states.append((QIcon.Mode.Selected, QIcon.State.Off, selected_foreground))
+    if checked_foreground is not None:
+        states.append((QIcon.Mode.Normal, QIcon.State.On, checked_foreground))
     icon = QIcon()
-    for mode, color in modes:
+    for mode, state, color in states:
         svg = QSvgRenderer(QByteArray(data.replace(b"currentColor", color.encode("ascii"))))
         for ratio in (1, 2):
             pixmap = QPixmap(size * ratio, size * ratio)
@@ -57,6 +61,6 @@ def svg_icon(source: Traversable, foreground: str, *, size: int = 20, selected_f
             finally:
                 painter.end()
             pixmap.setDevicePixelRatio(ratio)
-            icon.addPixmap(pixmap, mode)
+            icon.addPixmap(pixmap, mode, state)
     icon.setIsMask(symbolic)
     return icon

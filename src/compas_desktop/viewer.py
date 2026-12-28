@@ -68,13 +68,13 @@ if TYPE_CHECKING:
 
     from PySide6.QtCore import SignalInstance
     from PySide6.QtGui import QImage
-    from PySide6.QtWidgets import QMainWindow
 
     from compas.colors.colormap import ColorMapName
     from compas.data import Data
     from compas.scene import ComponentAnchor
     from compas.scene import SceneObject
 
+    from .desktop.viewer_window import ViewerWindow
     from .interaction import CameraMove
     from .interaction import CameraSettings
     from .mesh_colormap import VertexSource
@@ -204,12 +204,12 @@ class Viewer:
         self._refresh_mesh_color_scale()
 
     @property
-    def window(self) -> "QMainWindow":
+    def window(self) -> "ViewerWindow":
         """The main window, suitable as the parent for extension dialogs.
 
         Returns
         -------
-        QMainWindow
+        ViewerWindow
             The main window, suitable as the parent for extension dialogs.
 
         Examples
@@ -1879,7 +1879,7 @@ class Viewer:
         return dock is not None and not dock.isHidden()
 
     def toggle_panel(self, panel_id: str) -> None:
-        """Show or hide a mounted panel by its registered identifier.
+        """Show or hide a mounted panel, switching to it if it shares a sidebar.
 
         Parameters
         ----------
@@ -1893,7 +1893,7 @@ class Viewer:
         """
         if dock := self._window.panel_dock(panel_id):
             show = dock.isHidden()
-            dock.setVisible(show)
+            self._window.toggle_panel(panel_id)
             if show and (widget := dock.widget()) is not None:
                 widget.setFocus()
 

@@ -148,8 +148,10 @@ from compas_desktop import ViewerConfig
 from compas_desktop import ViewportColors
 from compas_desktop import ViewportConfig
 from compas_desktop import WindowConfig
+from compas_desktop.assets import icon_resource
 from compas_desktop.desktop.distance_overlay import DistanceOverlay
 from compas_desktop.desktop.orientation_overlay import OrientationOverlay
+from compas_desktop.desktop.theme import muted_sidebar_icon_color
 from compas_desktop.desktop.viewport import surface_format
 from compas_desktop.editor import RenameObject
 from compas_desktop.editor import SetObjectAttribute
@@ -5316,6 +5318,50 @@ def test_native_group_disclosure_uses_the_row_foreground_in_both_themes(applicat
                     assert np.count_nonzero(np.all(pixels == QColor(background).getRgb(), axis=1)) > len(pixels) / 2
                     QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=indicator.center())
                 assert branch.isExpanded()
+    finally:
+        window.close()
+
+
+def test_native_sidebar_rail_highlights_only_the_active_icon(application, masonry_document):
+    if application.platformName() not in {"cocoa", "windows", "xcb"}:
+        pytest.skip("This check needs a native desktop window.")
+
+    class SidebarUI:
+        def register(self, registry):
+            registry.add_panel(Panel("app.model", "Model", lambda _viewer: QLabel("Model"), icon=icon_resource("geometry_polyhedron")))
+            registry.add_panel(Panel("app.scene", "Scene", lambda _viewer: QLabel("Scene"), icon=icon_resource("geometry_graph")))
+            registry.set_layout(WindowLayout(left_sidebar_panels=("app.model", "app.scene")))
+
+    viewer = Viewer(masonry_document, extensions=(SidebarUI(),))
+    window = viewer.window
+    rail = window.findChild(QToolBar, "viewerSidebarRail")
+    buttons = [rail.widgetForAction(action) for action in rail.actions()]
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 4000)
+        for appearance, theme in (("light", LIGHT_THEME), ("dark", DARK_THEME)):
+            viewer.set_appearance(appearance)
+            muted = QColor(muted_sidebar_icon_color(theme)).getRgb()
+            accent = QColor(theme.accent).getRgb()
+            for selected in buttons:
+                if not selected.isChecked():
+                    QTest.mouseClick(selected, Qt.MouseButton.LeftButton)
+                for button in buttons:
+                    image = button.grab().toImage()
+                    color = accent if button is selected else muted
+                    assert np.any(np.all(_pixels(image) == color, axis=1))
+                    left_edge = image.copy(0, 0, image.width() // 8, image.height())
+                    assert not np.any(np.all(_pixels(left_edge) == accent, axis=1))
+                assert selected.isChecked()
+            QTest.mouseClick(buttons[-1], Qt.MouseButton.LeftButton)
+            for button in buttons:
+                assert not button.isChecked()
+                assert np.any(np.all(_pixels(button.grab().toImage()) == muted, axis=1))
+        viewer.toggle_panel("app.model")
+        viewer.toggle_panel("app.scene")
+        assert not viewer.is_panel_visible("app.model")
+        assert viewer.is_panel_visible("app.scene")
+        assert [button.isChecked() for button in buttons] == [False, True]
     finally:
         window.close()
 

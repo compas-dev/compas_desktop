@@ -73,6 +73,11 @@ class WindowLayout:
         The registered panel ID placed below the viewport, between the sidebars.
     bottom_panel_visible
         Whether to show the bottom panel when the window opens.
+    left_sidebar_panels
+        Registered panel IDs offered by a vertical switcher. The first opens
+        initially. Use this in place of `left_panel`.
+    toolbar_visible
+        Whether to show the toolbar when the window opens.
 
     Examples
     --------
@@ -89,6 +94,8 @@ class WindowLayout:
     right_panel: str | None = None
     bottom_panel: str | None = None
     bottom_panel_visible: bool = True
+    left_sidebar_panels: tuple[str, ...] = ()
+    toolbar_visible: bool = True
 
     def action_ids(self) -> tuple[str, ...]:
         """Return each mounted action ID once, including nested menu actions.

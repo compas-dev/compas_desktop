@@ -116,7 +116,9 @@ class ExtensionRegistry:
         for action_id in layout.action_ids():
             if action_id not in self.actions:
                 raise ValueError(f"Layout references an unknown action: {action_id}")
-        panel_ids = tuple(panel for panel in (layout.left_panel, layout.right_panel, layout.bottom_panel) if panel is not None)
+        if layout.left_panel is not None and layout.left_sidebar_panels:
+            raise ValueError("Choose either left_panel or left_sidebar_panels for the left sidebar.")
+        panel_ids = tuple(panel for panel in (layout.left_panel, layout.right_panel, layout.bottom_panel, *layout.left_sidebar_panels) if panel is not None)
         for panel_id in panel_ids:
             if panel_id not in self.panels:
                 raise ValueError(f"Layout references an unknown panel: {panel_id}")

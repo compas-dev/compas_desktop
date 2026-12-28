@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QTabWidget
 from PySide6.QtWidgets import QToolBar
 from PySide6.QtWidgets import QWidget
 
+from ..assets import icon_resource
 from ..extensions import ExtensionRegistry
 from ..extensions import Menu
 from ..extensions import Sidebar
@@ -34,6 +35,7 @@ from ..theme import Appearance
 from .icons import svg_icon
 from .theme import dialog_style
 from .theme import dock_separator_style
+from .theme import muted_sidebar_icon_color
 from .theme import resolve_theme
 from .theme import sidebar_style
 from .theme import toolbar_style
@@ -84,6 +86,7 @@ class ViewerWindow(QMainWindow):
     cut_plane_changed = Signal()
     shown = Signal()
     closing = Signal()
+    _panel_visibility_changed = Signal()
 
     def __init__(self, viewport: "Viewport | PyGfxViewport", title: str, config: "WindowConfig", appearance: Appearance) -> None:
         """Host the viewport and allow Escape to clear measurements across the window.
@@ -109,6 +112,10 @@ class ViewerWindow(QMainWindow):
         self._appearance: Appearance = appearance
         self._sidebars: dict[Sidebar, QDockWidget] = {}
         self._panels: dict[str, QDockWidget] = {}
+        self._switchable_panels: tuple[str, ...] = ()
+        self._sidebar_rail: QToolBar | None = None
+        self._sidebar_icons: list[tuple[QAction, Traversable]] = []
+        self._left_sidebar_width: int | None = None
         self._toolbar: QToolBar | None = None
         self._action_icons: list[tuple[QAction, Traversable]] = []
         self.setCentralWidget(viewport)
@@ -156,6 +163,33 @@ class ViewerWindow(QMainWindow):
         self._appearance = appearance
         self._apply_theme(QApplication.styleHints().colorScheme())
 
+    @property
+    def toolbar_visible(self) -> bool:
+        """Whether the layout includes a toolbar and it is open.
+
+        Returns
+        -------
+        bool
+            Whether the toolbar is enabled to appear when the window is visible.
+
+        Examples
+        --------
+        >>> window.toolbar_visible  # doctest: +SKIP
+
+        """
+        return self._toolbar is not None and not self._toolbar.isHidden()
+
+    def toggle_toolbar(self) -> None:
+        """Show or hide the toolbar if the layout supplies one.
+
+        Examples
+        --------
+        >>> window.toggle_toolbar()  # doctest: +SKIP
+
+        """
+        if self._toolbar is not None:
+            self._toolbar.setVisible(not self.toolbar_visible)
+
     def has_sidebar(self, side: Sidebar) -> bool:
         """Whether the layout provides a panel on this side.
 
@@ -190,7 +224,7 @@ class ViewerWindow(QMainWindow):
 
         """
         if dock := self._sidebars.get(side):
-            dock.setVisible(dock.isHidden())
+            self.toggle_panel(dock.objectName())
 
     def panel_dock(self, panel_id: str) -> QDockWidget | None:
         """Find the dock that hosts a panel in the current layout.
@@ -211,6 +245,64 @@ class ViewerWindow(QMainWindow):
 
         """
         return self._panels.get(panel_id)
+
+    def show_panel(self, panel_id: str) -> QDockWidget | None:
+        """Show a mounted panel and switch to it when it shares the left sidebar.
+
+        Parameters
+        ----------
+        panel_id
+            The registered panel ID.
+
+        Returns
+        -------
+        QDockWidget | None
+            The visible dock if mounted.
+
+        Examples
+        --------
+        >>> window.show_panel("viewer.scene")  # doctest: +SKIP
+
+        """
+        dock = self.panel_dock(panel_id)
+        if dock is None:
+            return None
+        was_hidden = dock.isHidden()
+        if panel_id in self._switchable_panels:
+            previous = self._sidebars.get("left")
+            if previous is not None and previous is not dock and not previous.isHidden():
+                if previous.isVisible():
+                    self._left_sidebar_width = previous.width()
+                previous.hide()
+            self._sidebars["left"] = dock
+        dock.show()
+        if was_hidden and panel_id in self._switchable_panels and self._left_sidebar_width is not None:
+            self.resizeDocks([dock], [self._left_sidebar_width], Qt.Orientation.Horizontal)
+        self._panel_visibility_changed.emit()
+        return dock
+
+    def toggle_panel(self, panel_id: str) -> None:
+        """Hide a visible panel or open a mounted panel.
+
+        Parameters
+        ----------
+        panel_id
+            The registered panel ID.
+
+        Examples
+        --------
+        >>> window.toggle_panel("viewer.scene")  # doctest: +SKIP
+
+        """
+        if (dock := self.panel_dock(panel_id)) is None:
+            return
+        if dock.isHidden():
+            self.show_panel(panel_id)
+        else:
+            if panel_id in self._switchable_panels and dock.isVisible():
+                self._left_sidebar_width = dock.width()
+            dock.hide()
+            self._panel_visibility_changed.emit()
 
     def build_layout(self, viewer: "Viewer", registry: ExtensionRegistry, layout: WindowLayout) -> None:
         """Mount the menus, toolbar, and panels around the viewport.
@@ -252,9 +344,14 @@ class ViewerWindow(QMainWindow):
             toolbar.setIconSize(QSize(20, 20))
             for key in layout.toolbar:
                 toolbar.addAction(actions[key])
+            toolbar.setVisible(layout.toolbar_visible)
             self._toolbar = toolbar
+        self._switchable_panels = layout.left_sidebar_panels
+        left_area = Qt.DockWidgetArea.LeftDockWidgetArea
+        switchable_placements: tuple[tuple[Sidebar, str, Qt.DockWidgetArea], ...] = tuple(("left", panel_id, left_area) for panel_id in self._switchable_panels)
         panel_placements: tuple[tuple[Sidebar | None, str | None, Qt.DockWidgetArea], ...] = (
-            ("left", layout.left_panel, Qt.DockWidgetArea.LeftDockWidgetArea),
+            ("left", layout.left_panel, left_area),
+            *switchable_placements,
             ("right", layout.right_panel, Qt.DockWidgetArea.RightDockWidgetArea),
             (None, layout.bottom_panel, Qt.DockWidgetArea.BottomDockWidgetArea),
         )
@@ -264,10 +361,10 @@ class ViewerWindow(QMainWindow):
                 dock = QDockWidget(panel.title, self)
                 dock.setObjectName(panel_id)
                 widget = panel.create(viewer)
-                if panel_id in ("viewer.scene", "viewer.console"):
+                if panel_id in self._switchable_panels or panel_id in ("viewer.scene", "viewer.console"):
                     controls = QDockWidget.DockWidgetFeature.DockWidgetClosable | QDockWidget.DockWidgetFeature.DockWidgetFloatable
                     dock.setFeatures(dock.features() & ~controls)
-                if panel_id == "viewer.scene" and isinstance(widget, QTabWidget):
+                if not panel.show_title or (panel_id == "viewer.scene" and isinstance(widget, QTabWidget)):
                     title = QWidget(dock)
                     title.setFixedHeight(0)
                     dock.setTitleBarWidget(title)
@@ -280,8 +377,13 @@ class ViewerWindow(QMainWindow):
                     self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
                     self.resizeDocks([dock], [160], Qt.Orientation.Vertical)
                     dock.setVisible(layout.bottom_panel_visible)
+                elif panel_id in self._switchable_panels[1:]:
+                    dock.hide()
                 else:
                     self._sidebars[side] = dock
+
+        if self._switchable_panels:
+            self._build_sidebar_rail(registry)
 
         def update_actions() -> None:
             """Synchronize action availability and checkmarks with Viewer state.
@@ -315,10 +417,53 @@ class ViewerWindow(QMainWindow):
         self.cut_plane_changed.connect(update_actions)
         self._viewport.distance_measurement_changed.connect(update_actions)
         for dock in self._panels.values():
-            dock.visibilityChanged.connect(update_actions)
+            dock.visibilityChanged.connect(self._panel_visibility_changed)
+        self._panel_visibility_changed.connect(update_actions)
+        if self._toolbar is not None:
+            self._toolbar.visibilityChanged.connect(update_actions)
         update_actions()
 
         self._apply_theme(QApplication.styleHints().colorScheme())
+
+    def _build_sidebar_rail(self, registry: ExtensionRegistry) -> None:
+        """Mount the left panel switcher and follow dock visibility.
+
+        Parameters
+        ----------
+        registry
+            The registry containing the switchable panel contributions.
+
+        Examples
+        --------
+        The layout calls this after mounting the left sidebar docks.
+
+        >>> window._build_sidebar_rail(registry)  # doctest: +SKIP
+
+        """
+        rail = QToolBar("Sidebars", self)
+        rail.setObjectName("viewerSidebarRail")
+        rail.setAccessibleName("Sidebars")
+        rail.setMovable(False)
+        rail.setFloatable(False)
+        rail.setAllowedAreas(Qt.ToolBarArea.LeftToolBarArea)
+        rail.setIconSize(QSize(22, 22))
+        rail.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, rail)
+        for panel_id in self._switchable_panels:
+            panel = registry.panels[panel_id]
+            dock = self._panels[panel_id]
+            action = QAction(panel.title, rail)
+            action.setObjectName(panel_id)
+            action.setCheckable(True)
+            action.setChecked(not dock.isHidden())
+            action.triggered.connect(partial(self.toggle_panel, panel_id))
+            self._panel_visibility_changed.connect(lambda dock=dock, action=action: action.setChecked(not dock.isHidden()))
+            self._sidebar_icons.append((action, panel.icon or icon_resource("sidebar_left")))
+            rail.addAction(action)
+            button = rail.widgetForAction(action)
+            button.setAccessibleName(panel.title)
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._sidebar_rail = rail
 
     def _populate_menu(self, menu: QMenu, definition: Menu, actions: dict[str, QAction]) -> None:
         """Mount actions, dividers, and submenus in the specified order.
@@ -378,11 +523,21 @@ class ViewerWindow(QMainWindow):
         theme = resolve_theme(self._appearance, scheme)
         separators = dock_separator_style(theme) if self._panels else ""
         self.setStyleSheet(separators + dialog_style(theme))
-        for dock in self._sidebars.values():
-            dock.setStyleSheet(sidebar_style(theme))
+        palette = window_palette(theme)
+        panel_style = sidebar_style(theme)
+        for dock in self._panels.values():
+            if self.dockWidgetArea(dock) in (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea):
+                dock.setPalette(palette)
+                dock.setStyleSheet(panel_style)
         if self._toolbar is not None:
             self._toolbar.setStyleSheet(toolbar_style(theme))
-        self.setPalette(window_palette(theme))
+        if self._sidebar_rail is not None:
+            self._sidebar_rail.setStyleSheet(toolbar_style(theme))
+            muted = muted_sidebar_icon_color(theme)
+            size = self._sidebar_rail.iconSize().width()
+            for action, source in self._sidebar_icons:
+                action.setIcon(svg_icon(source, muted, size=size, checked_foreground=theme.accent))
+        self.setPalette(palette)
         self._viewport.set_theme(theme)
         for action, source in self._action_icons:
             action.setIcon(svg_icon(source, theme.text))

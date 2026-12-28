@@ -2,6 +2,18 @@
 
 A [Panel][compas_desktop.extensions.Panel] is a factory that receives the Viewer and returns a Qt widget. Register the factory once and let the Viewer call it when the layout mounts that panel. The window manages the resulting dock.
 
+## Switch between sidebars
+
+Set `left_sidebar_panels=("app.summary", "app.inventory")` on
+[WindowLayout][compas_desktop.extensions.WindowLayout] to share one sidebar
+position between registered panels. Give each [Panel][compas_desktop.extensions.Panel]
+an `icon`, for example `icon_resource("geometry_graph")`. Desktop opens the
+first panel and puts the switcher along the left edge. Clicking the active
+icon collapses the sidebar.
+
+An action can call `viewer.window.show_panel("app.inventory")` to reveal its
+panel from a menu or shortcut.
+
 ## Follow the active selection
 
 To display selected object names, read selection from the Viewer and resolve the GUIDs against the current Core scene.

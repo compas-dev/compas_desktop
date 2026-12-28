@@ -384,8 +384,36 @@ def dialog_style(theme: Theme) -> str:
     """
 
 
+def muted_sidebar_icon_color(theme: Theme) -> str:
+    """Soften an inactive sidebar icon against the rail background.
+
+    Parameters
+    ----------
+    theme
+        The current Viewer theme.
+
+    Returns
+    -------
+    str
+        The muted icon color as a hexadecimal string.
+
+    Examples
+    --------
+    >>> muted_sidebar_icon_color(LIGHT_THEME) != LIGHT_THEME.text
+    True
+
+    """
+    text = QColor(theme.text)
+    surface = QColor(theme.window)
+    return QColor.fromRgbF(
+        0.62 * text.redF() + 0.38 * surface.redF(),
+        0.62 * text.greenF() + 0.38 * surface.greenF(),
+        0.62 * text.blueF() + 0.38 * surface.blueF(),
+    ).name()
+
+
 def toolbar_style(theme: Theme) -> str:
-    """Use the Viewer theme for the toolbar surface under its tinted icons.
+    """Style the Viewer toolbar and sidebar switcher beneath their themed icons.
 
     Parameters
     ----------
@@ -417,6 +445,24 @@ def toolbar_style(theme: Theme) -> str:
         QToolBar#viewerTools QToolButton:hover:enabled,
         QToolBar#viewerTools QToolButton:pressed:enabled {{
             background: {theme.panel};
+            border-color: {theme.divider};
+        }}
+        QToolBar#viewerSidebarRail {{
+            background: {theme.window};
+            border: 0;
+            border-right: 1px solid {theme.divider};
+            padding-top: 3px;
+            spacing: 2px;
+        }}
+        QToolBar#viewerSidebarRail QToolButton {{
+            background: transparent;
+            border: 1px solid transparent;
+            padding: 8px;
+        }}
+        QToolBar#viewerSidebarRail QToolButton:hover {{
+            background: {theme.panel};
+        }}
+        QToolBar#viewerSidebarRail QToolButton:focus {{
             border-color: {theme.divider};
         }}
     """

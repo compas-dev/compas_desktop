@@ -88,3 +88,15 @@ def test_layout_may_precede_its_contributions():
         registry.add_action(action)
     with pytest.raises(ValueError, match="More than one extension"):
         registry.set_layout(WindowLayout())
+
+
+def test_sidebar_switcher_validates_its_panels():
+    registry = ExtensionRegistry()
+    registry.set_layout(WindowLayout(left_sidebar_panels=("app.inspector",)))
+    with pytest.raises(ValueError, match="unknown panel: app.inspector"):
+        registry.resolve_layout()
+
+    registry = ExtensionRegistry()
+    registry.set_layout(WindowLayout(left_panel="app.summary", left_sidebar_panels=("app.inspector",)))
+    with pytest.raises(ValueError, match="Choose either left_panel or left_sidebar_panels"):
+        registry.resolve_layout()
