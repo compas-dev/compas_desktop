@@ -27,6 +27,7 @@ from compas.geometry import area_polygon
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
+    from compas.data import Data
     from compas.geometry import Frame
     from compas.geometry import Tessellation
     from compas.scene import SceneObject
@@ -53,8 +54,31 @@ def object_area(occurrence: "SceneObject") -> tuple[float, bool]:
     (52.0, False)
 
     """
-    item = occurrence.item
-    linear = _linear_transform(occurrence)
+    return geometry_area(occurrence.item, occurrence.worldtransformation)
+
+
+def geometry_area(item: "Data | None", transformation: Transformation) -> tuple[float, bool]:
+    """Measure a geometry surface or planar area after an affine transformation.
+
+    Parameters
+    ----------
+    item
+        The source geometry in its own coordinates.
+    transformation
+        The mapping from the source coordinates to the measurement coordinates.
+
+    Returns
+    -------
+    tuple[float, bool]
+        The transformed area and whether it was estimated by sampling.
+
+    Examples
+    --------
+    >>> geometry_area(Box(2, 3, 4), Transformation())
+    (52.0, False)
+
+    """
+    linear = _linear_transform(transformation)
     if isinstance(item, (Circle, Ellipse)):
         return item.area * _plane_area_scale(item.frame, linear), False
     if isinstance(item, PlanarSurface):
@@ -112,7 +136,30 @@ def object_volume(occurrence: "SceneObject") -> float:
     24.0
 
     """
-    item = occurrence.item
+    return geometry_volume(occurrence.item, occurrence.worldtransformation)
+
+
+def geometry_volume(item: "Data | None", transformation: Transformation) -> float:
+    """Measure a solid's volume after an affine transformation.
+
+    Parameters
+    ----------
+    item
+        The source geometry in its own coordinates.
+    transformation
+        The mapping from the source coordinates to the measurement coordinates.
+
+    Returns
+    -------
+    float
+        The transformed enclosed volume.
+
+    Examples
+    --------
+    >>> geometry_volume(Box(2, 3, 4), Transformation())
+    24.0
+
+    """
     if isinstance(item, (Polyhedron, Shape, SphericalSurface, ToroidalSurface)):
         volume = float(item.volume)
     elif isinstance(item, Brep):
@@ -128,7 +175,7 @@ def object_volume(occurrence: "SceneObject") -> float:
         volume = sum(_mesh_volume(item.cell_to_mesh(cell)) for cell in item.cells())
     else:
         raise ValueError("Volume requires geometry that encloses a solid.")
-    return volume * abs(float(np.linalg.det(_linear_transform(occurrence))))
+    return volume * abs(float(np.linalg.det(_linear_transform(transformation))))
 
 
 def _mesh_volume(mesh: Mesh) -> float:
@@ -167,13 +214,13 @@ def _mesh_volume(mesh: Mesh) -> float:
     raise ValueError("Volume requires a closed, manifold mesh.")
 
 
-def _linear_transform(occurrence: "SceneObject") -> "NDArray[np.float64]":
+def _linear_transform(transformation: Transformation) -> "NDArray[np.float64]":
     """Extract the linear part of the affine transformation to scene coordinates.
 
     Parameters
     ----------
-    occurrence
-        The scene object whose placement is applied to the measurement.
+    transformation
+        The affine transformation applied to the measured geometry.
 
     Returns
     -------
@@ -182,12 +229,11 @@ def _linear_transform(occurrence: "SceneObject") -> "NDArray[np.float64]":
 
     Examples
     --------
-    >>> from compas.scene import Scene
-    >>> _linear_transform(Scene().add(Box(1, 1, 1))).tolist()
+    >>> _linear_transform(Transformation()).tolist()
     [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 
     """
-    matrix = np.asarray(occurrence.worldtransformation.matrix, dtype=np.float64)
+    matrix = np.asarray(transformation.matrix, dtype=np.float64)
     if not np.isfinite(matrix).all() or not np.array_equal(matrix[3], [0, 0, 0, 1]):
         raise ValueError("Measurement requires a finite, affine scene transformation.")
     return matrix[:3, :3]

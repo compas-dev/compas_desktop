@@ -6,22 +6,40 @@ from typing import Literal
 
 from PySide6.QtWidgets import QMessageBox
 
-from ..analysis import object_area
-from ..analysis import object_volume
+from ..analysis import geometry_area
+from ..analysis import geometry_volume
 from ..extensions import Action
 from ..extensions import ExtensionRegistry
+from ..extensions import Menu
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from compas.data import Data
+    from compas.geometry import Transformation
+    from compas.scene import SceneObject
+
     from ..viewer import Viewer
 
 
-def register_analysis_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
+ANALYSIS_MENU = Menu("Analysis", ("viewer.measure_distance", "viewer.add_fixed_distance_dimension", "viewer.measure_area", "viewer.measure_volume"))
+"""The standard menu for viewport and geometry measurements."""
+
+
+def register_analysis_actions(
+    registry: ExtensionRegistry,
+    *,
+    measurement_geometry: "Callable[[SceneObject], tuple[Data | None, Transformation]] | None" = None,
+) -> tuple[str, ...]:
     """Register the standard measurement commands.
 
     Parameters
     ----------
     registry
         The registry for the current Viewer.
+    measurement_geometry
+        Optional resolver for the selected occurrence's geometry and its
+        transformation to scene coordinates. Defaults to the bound item.
 
     Returns
     -------
@@ -37,8 +55,8 @@ def register_analysis_actions(registry: ExtensionRegistry) -> tuple[str, ...]:
     actions = (
         Action("viewer.measure_distance", "Measure Distance", lambda viewer: viewer.measure_distance(), checked=lambda viewer: viewer.is_measuring_distance),
         Action("viewer.add_fixed_distance_dimension", "Add Fixed Distance Dimension", lambda viewer: viewer.add_fixed_distance_dimension()),
-        Action("viewer.measure_area", "Measure Area…", partial(_measure_selected, "Area"), enabled=_single_selection),
-        Action("viewer.measure_volume", "Measure Volume…", partial(_measure_selected, "Volume"), enabled=_single_selection),
+        Action("viewer.measure_area", "Measure Area…", partial(_measure_selected, "Area", measurement_geometry=measurement_geometry), enabled=_single_selection),
+        Action("viewer.measure_volume", "Measure Volume…", partial(_measure_selected, "Volume", measurement_geometry=measurement_geometry), enabled=_single_selection),
     )
     for action in actions:
         registry.add_action(action)
@@ -68,7 +86,12 @@ def _single_selection(viewer: "Viewer") -> bool:
     return len(viewer.selected_object_guids) == 1
 
 
-def _measure_selected(kind: Literal["Area", "Volume"], viewer: "Viewer") -> None:
+def _measure_selected(
+    kind: Literal["Area", "Volume"],
+    viewer: "Viewer",
+    *,
+    measurement_geometry: "Callable[[SceneObject], tuple[Data | None, Transformation]] | None",
+) -> None:
     """Report the requested measurement for the current single selection.
 
     Parameters
@@ -77,6 +100,8 @@ def _measure_selected(kind: Literal["Area", "Volume"], viewer: "Viewer") -> None
         The quantity to measure.
     viewer
         The Viewer that owns the selection and results dialog.
+    measurement_geometry
+        Resolve application-specific geometry and placement when supplied.
 
     Examples
     --------
@@ -90,12 +115,13 @@ def _measure_selected(kind: Literal["Area", "Volume"], viewer: "Viewer") -> None
     occurrence = viewer.scene.object_store[viewer.selected_object_guids[0]]
     title = f"Measure {kind}"
     try:
+        item, transform = measurement_geometry(occurrence) if measurement_geometry is not None else (occurrence.item, occurrence.worldtransformation)
         if kind == "Area":
-            area, estimated = object_area(occurrence)
+            area, estimated = geometry_area(item, transform)
             label = "Estimated area" if estimated else "Area"
             result = f"{label}  {area:.8g} scene units²"
         else:
-            volume = object_volume(occurrence)
+            volume = geometry_volume(item, transform)
             result = f"Volume  {volume:.8g} scene units³"
     except (ValueError, RuntimeError, NotImplementedError) as error:
         result = str(error)

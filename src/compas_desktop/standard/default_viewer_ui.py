@@ -11,6 +11,7 @@ from ..extensions import WindowLayout
 from ..interaction.shortcuts import FOCUS_SELECTED_SHORTCUT
 from .action_overview import ACTION_OVERVIEW_ID
 from .action_overview import show_action_overview
+from .analysis_actions import ANALYSIS_MENU
 from .analysis_actions import register_analysis_actions
 from .annotation_actions import register_annotation_actions
 from .camera_actions import register_camera_actions
@@ -78,7 +79,7 @@ class DefaultViewerUI:
         sidebar_actions = register_sidebar_actions(registry)
         console_panel, toggle_console = register_console(registry)
         selection_actions = register_selection_actions(registry)
-        analysis_actions = register_analysis_actions(registry)
+        register_analysis_actions(registry)
         annotations = register_annotation_actions(registry)
         delete_selected, *visibility_actions = register_object_actions(registry)
         *camera_presets, fit_scene, toggle_grid = view_actions
@@ -163,7 +164,7 @@ class DefaultViewerUI:
                         ),
                     ),
                     Menu("Select", selection_actions),
-                    Menu("Analysis", analysis_actions),
+                    ANALYSIS_MENU,
                     Menu("Help", (ACTION_OVERVIEW_ID,)),
                 ),
                 toolbar=view_actions,
