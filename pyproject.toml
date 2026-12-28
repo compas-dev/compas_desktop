@@ -16,7 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "compas @ git+https://github.com/compas-dev/compas.git@initiative/scene-viewer-prototype",
+    "compas @ git+https://github.com/compas-dev/compas.git@feature/generated-scene-branches",
     "compas_occt>=0.2.0",
     "numpy",
     "PyOpenGL",

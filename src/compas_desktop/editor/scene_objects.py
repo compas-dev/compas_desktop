@@ -1,5 +1,6 @@
 """Undoable insertion and rearrangement of Core scene occurrences."""
 
+from collections.abc import Callable
 from collections.abc import Iterable
 from dataclasses import dataclass
 from dataclasses import field
@@ -53,9 +54,11 @@ class InsertObjects:
     Parameters
     ----------
     objects
-        Detached scene objects to append.
+        Detached roots to append with their generated children.
     parent
         The destination parent GUID, or None for the scene root.
+    validate
+        Optional validation of the attached occurrences before committing the edit.
 
     Examples
     --------
@@ -69,6 +72,7 @@ class InsertObjects:
 
     objects: tuple["SceneObject", ...]
     parent: UUID | None = None
+    validate: Callable[["SceneObject"], object] | None = field(default=None, kw_only=True, repr=False)
     change: DocumentChange = field(default=DocumentChange.SCENE, init=False, repr=False)
     history_label: ClassVar[str] = "Add objects"
 
@@ -96,22 +100,22 @@ class InsertObjects:
         """
         scene = document.scene
         parent = scene.root_node if self.parent is None else scene.node(self.parent)
-        items = document.item_store
-        introduced = []
+        existing = set(document.item_store)
         attached = []
         try:
             for obj in self.objects:
-                guid = obj.item_guid
-                unbound = guid is not None and guid not in items
-                attached.append(scene.add_object(obj, parent=parent))
-                if guid is not None and unbound and guid in items:
-                    introduced.append(guid)
+                attached.append(scene.add_branch(obj, parent=parent))
+            if self.validate is not None:
+                for root in attached:
+                    for occurrence in root.traverse():
+                        self.validate(occurrence)
         except Exception:
             for obj in reversed(attached):
                 scene.remove(obj)
-            document._discard_unreferenced_items(introduced)
+            document._discard_unreferenced_items(document.item_store.keys() - existing)
             raise
-        return DeleteObjects(tuple(obj.guid for obj in attached), _introduced_items=tuple(introduced)) if attached else None
+        introduced = tuple(guid for guid in document.item_store if guid not in existing)
+        return DeleteObjects(tuple(obj.guid for obj in attached), _introduced_items=introduced) if attached else None
 
 
 @dataclass(frozen=True, slots=True)

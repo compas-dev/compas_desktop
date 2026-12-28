@@ -276,7 +276,7 @@ wheels = [
 [[package]]
 name = "compas"
 version = "3.0.0"
-source = { git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype#ae8be09d8a661dd30f7361597c2f09606c9ebacf" }
+source = { git = "https://github.com/compas-dev/compas.git?rev=feature%2Fgenerated-scene-branches#9e75736f179daae43b20fa05ffe207334cc6a3b5" }
 dependencies = [
     { name = "mapbox-earcut" },
     { name = "networkx" },
@@ -322,7 +322,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "compas", git = "https://github.com/compas-dev/compas.git?rev=initiative%2Fscene-viewer-prototype" },
+    { name = "compas", git = "https://github.com/compas-dev/compas.git?rev=feature%2Fgenerated-scene-branches" },
     { name = "compas-occt", specifier = ">=0.2.0" },
     { name = "numpy" },
     { name = "pygfx", marker = "extra == 'pygfx'", specifier = ">=0.18,<0.19" },

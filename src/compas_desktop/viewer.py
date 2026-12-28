@@ -1217,10 +1217,9 @@ class Viewer:
             if item.guid in known_items and known_items[item.guid] is not item:
                 item = item.copy()
             known_items[item.guid] = item
-            obj = get_sceneobject_cls(item)(item=item)
-            self._scene_renderer.draw_object(obj)
-            objects.append(obj)
-        if self.editor.execute(InsertObjects(tuple(objects), parent), label="Add items"):
+            objects.append(get_sceneobject_cls(item)(item=item))
+        command = InsertObjects(tuple(objects), parent, validate=self._scene_renderer.draw_object)
+        if self.editor.execute(command, label="Add items"):
             self.select_objects(obj.guid for obj in objects)
         return tuple(objects)
 

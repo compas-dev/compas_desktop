@@ -322,6 +322,7 @@ class SceneRenderer:
 
         Derive incident triangle support for strokes whose handler supplies
         only coordinates. This also applies to drawing handlers from extensions.
+        Groups contribute an empty drawing.
 
         Parameters
         ----------
@@ -342,6 +343,8 @@ class SceneRenderer:
         1
 
         """
+        if isinstance(obj, Group):
+            return ObjectDrawing(np.empty((0, 6), dtype=np.float32), ())
         handler = self._draw_handler(obj)
         results = list(handler(obj.scene, obj, self) or ())
         if len(results) != 1 or not isinstance(results[0], ObjectDrawing):
