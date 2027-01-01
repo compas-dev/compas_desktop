@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -328,7 +328,7 @@ requires-dist = [
     { name = "pygfx", marker = "extra == 'pygfx'", specifier = ">=0.18,<0.19" },
     { name = "pyopengl" },
     { name = "pyside6" },
-    { name = "rendercanvas", marker = "extra == 'pygfx'", specifier = ">=2.6,<3" },
+    { name = "rendercanvas", marker = "extra == 'pygfx'", specifier = ">=2.6,<4" },
     { name = "scipy" },
     { name = "shapely", specifier = ">=2.1" },
 ]
@@ -1392,14 +1392,14 @@ wheels = [
 
 [[package]]
 name = "rendercanvas"
-version = "2.7.2"
+version = "3.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ef/eb/b263fd2f1bbc3ebc6ce54d21e5a0b08f0dbb38dab6af08a37cf217cbfce7/rendercanvas-2.7.2.tar.gz", hash = "sha256:061507e379aefad390d066969bf3797f8d92f54c5943934dc43ab77d0f8bd690", size = 117944, upload-time = "2026-07-21T08:09:24.678Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3f/df/009b94b3a44ee4396bb6cd104f3b0de964765ffa80eea5fa81b5b20b5f2e/rendercanvas-3.1.2.tar.gz", hash = "sha256:38114bf2ee35af26293081b7f869f7d128de97a02a6e98716a0ac16f278642a3", size = 125915, upload-time = "2026-12-14T09:18:40.89Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f1/4e/492bc856902c7fa9e10e00e5f3136afc8890f37a5b838f4fc52847af100a/rendercanvas-2.7.2-py3-none-any.whl", hash = "sha256:0d98ca3f59fdf90c2601b6162f239d3beeced64d27d44bacb15c4253b21c4784", size = 138119, upload-time = "2026-07-21T08:09:23.376Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/f1/983996676dc44d5a679121e0ef648071cf19969524f49ca1c3fcce7fad32/rendercanvas-3.1.2-py3-none-any.whl", hash = "sha256:085388dc508a394fe517c1571e5fbccee4280724b19830a30a2248382b0dc329", size = 146464, upload-time = "2026-12-14T09:18:39.485Z" },
 ]
 
 [[package]]
